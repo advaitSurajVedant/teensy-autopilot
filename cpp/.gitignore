@@ -1,0 +1,6 @@
+.pio/
+.cache/
+.vscode/
+bench_results/*/
+!bench_results/README.md
+__pycache__/
