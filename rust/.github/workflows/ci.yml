@@ -1,0 +1,19 @@
+name: ci
+on: [push, pull_request]
+jobs:
+  host-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo test -p autopilot
+  firmware:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        args: ["--bin flight", "--bin bench --features bench-imu", "--bin bench --features bench-baro",
+               "--bin bench --features bench-airspeed", "--bin bench --features bench-range",
+               "--bin bench --features bench-gps", "--bin bench --features bench-radio",
+               "--bin bench --features bench-sd", "--bin bench --features bench-pwm"]
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo build --release -p firmware --target thumbv7em-none-eabihf ${{ matrix.args }}

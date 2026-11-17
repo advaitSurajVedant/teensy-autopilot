@@ -1,0 +1,12 @@
+[package]
+name = "autopilot"
+description = "Hardware-independent autopilot code: drivers' protocol logic, state machine, algorithms, console, telemetry. Runs on the Teensy and in host tests."
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+heapless = "0.8"
+libm = "0.2"
+embedded-hal = "1.0"
+embedded-hal-02 = { package = "embedded-hal", version = "0.2.7" }
+vl53l1x-uld = "=2.0.1"

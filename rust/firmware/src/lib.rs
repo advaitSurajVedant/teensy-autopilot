@@ -1,0 +1,9 @@
+//! Teensy 4.1 platform layer shared by the flight and bench firmware:
+//! pin map, clock, USB serial console, interrupt-driven UARTs, I2C with a
+//! stuck-bus timeout, software servo PWM, SD card logging.
+#![no_std]
+
+pub mod board;
+pub mod build_info;
+pub mod panic_handler;
+pub mod platform;

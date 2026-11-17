@@ -1,0 +1,9 @@
+# Firmware builds target the Teensy 4.1's Cortex-M7. Host tests run with
+# `cargo test -p autopilot` (that crate has no target-specific code).
+[target.thumbv7em-none-eabihf]
+rustflags = ["-C", "link-arg=-Tt4link.x"]
+
+[env]
+# Main stack in DTCM (RTIC tasks share it). See teensy4-bsp's build script.
+TEENSY4_STACK_SIZE = "65536"
+TEENSY4_HEAP_SIZE = "0"
