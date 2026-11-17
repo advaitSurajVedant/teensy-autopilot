@@ -1,0 +1,153 @@
+//! Adafruit Mini GPS (PA1010D, MediaTek), NMEA on a UART.
+//!
+//! begin() asks for RMC + GGA only at `rate_hz`; if `baud_target` differs from
+//! the power-on baud (9600) the module is told to switch and we follow. If no valid
+//! sentence arrives for 3 s the driver alternates between the two bauds and
+//! re-sends the setup, so a power-cycled GPS recovers by itself.
+
+pub mod nmea;
+
+use core::fmt::Write;
+
+use crate::core::{elapsed, time_reached, Health};
+use crate::drivers::{ByteStream, Slot};
+use crate::messages::GpsSample;
+use nmea::{NmeaParser, Sentence};
+
+#[derive(Clone, Copy, Debug)]
+pub struct GpsConfig {
+    pub baud_default: i32,
+    pub baud_target: i32,
+    pub rate_hz: i32,
+    pub max_bytes_per_poll: i32,
+}
+impl Default for GpsConfig {
+    fn default() -> Self {
+        Self {
+            baud_default: 9600,
+            baud_target: 9600,
+            rate_hz: 5,
+            max_bytes_per_poll: 256,
+        }
+    }
+}
+crate::impl_params!(GpsConfig {
+    baud_target: Int "gps.baud" [9600, 115200] RESTART "UART baud to run at",
+    rate_hz: Int "gps.rate_hz" [1, 10] RESTART "fixes per second",
+});
+
+const SILENCE_TIMEOUT_MS: u32 = 3000;
+const BAUD_SWITCH_DELAY_MS: u32 = 100;
+
+#[derive(Default)]
+pub struct Gps {
+    pub health: Health,
+    pub slot: Slot<GpsSample>,
+    parser: NmeaParser,
+    baud: u32,
+    last_sentence_ms: u32,
+    switch_at_ms: u32,
+    switch_pending: bool,
+    last_published_time: Option<u32>,
+}
+
+crate::sensor_device_info!(Gps, "gps", GpsSample, 2000);
+
+impl Gps {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn parser(&self) -> &NmeaParser {
+        &self.parser
+    }
+    pub fn current_baud(&self) -> u32 {
+        self.baud
+    }
+
+    fn send<U: ByteStream>(uart: &mut U, body: &str) {
+        let line = nmea::make_command(body);
+        uart.write(line.as_bytes());
+    }
+
+    fn configure_module<U: ByteStream>(&mut self, uart: &mut U, config: &GpsConfig, now: u32) {
+        Self::send(uart, "PMTK314,0,1,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0"); // RMC + GGA only
+        let rate = config.rate_hz.clamp(1, 10);
+        let mut body: heapless::String<32> = heapless::String::new();
+        let _ = write!(body, "PMTK220,{}", 1000 / rate);
+        Self::send(uart, &body);
+        if config.baud_target as u32 != self.baud {
+            body.clear();
+            let _ = write!(body, "PMTK251,{}", config.baud_target);
+            Self::send(uart, &body);
+            self.switch_pending = true;
+            self.switch_at_ms = now.wrapping_add(BAUD_SWITCH_DELAY_MS);
+        }
+    }
+
+    pub fn begin<U: ByteStream>(&mut self, uart: &mut U, config: &GpsConfig, now: u32) {
+        self.health.starting(now);
+        self.baud = config.baud_default as u32;
+        uart.set_baud(self.baud);
+        self.last_sentence_ms = now;
+        self.switch_pending = false;
+        self.configure_module(uart, config, now);
+    }
+
+    pub fn poll<U: ByteStream>(&mut self, uart: &mut U, config: &GpsConfig, now: u32) {
+        if self.switch_pending && time_reached(now, self.switch_at_ms) {
+            self.switch_pending = false;
+            self.baud = config.baud_target as u32;
+            uart.set_baud(self.baud);
+            self.configure_module(uart, config, now);
+            self.last_sentence_ms = now;
+        }
+
+        for _ in 0..config.max_bytes_per_poll {
+            let Some(c) = uart.read_byte() else { break };
+            let Some(sentence) = self.parser.feed(c) else {
+                continue;
+            };
+            self.last_sentence_ms = now;
+            if sentence != Sentence::Rmc {
+                continue;
+            }
+            // One sample per fix epoch, on RMC (MediaTek sends GGA first).
+            let f = *self.parser.fix();
+            if self.last_published_time == Some(f.rmc_time) {
+                continue;
+            }
+            self.last_published_time = Some(f.rmc_time);
+            let same_epoch = f.gga_time == f.rmc_time;
+            let sample = GpsSample {
+                t_ms: now,
+                fix: match (f.rmc_valid, same_epoch) {
+                    (true, true) => f.quality,
+                    (true, false) => 1,
+                    _ => 0,
+                },
+                satellites: if same_epoch { f.satellites } else { 0 },
+                lat_deg: f.lat_deg,
+                lon_deg: f.lon_deg,
+                alt_m: f.alt_m,
+                speed_mps: f.speed_mps,
+                course_deg: f.course_deg,
+                hdop: if same_epoch { f.hdop } else { 99.0 },
+            };
+            self.slot.publish(sample, now, &mut self.health);
+        }
+
+        if elapsed(now, self.last_sentence_ms) > SILENCE_TIMEOUT_MS {
+            self.health.error(1);
+            self.baud = if self.baud == config.baud_default as u32 {
+                config.baud_target as u32
+            } else {
+                config.baud_default as u32
+            };
+            uart.set_baud(self.baud);
+            self.switch_pending = false;
+            self.configure_module(uart, config, now);
+            self.last_sentence_ms = now;
+        }
+    }
+}
