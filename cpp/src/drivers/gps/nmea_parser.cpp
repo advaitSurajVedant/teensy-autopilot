@@ -36,7 +36,19 @@ uint32_t parse_time(const char* value) {
 
 }  // namespace nmea
 
+void NmeaParser::recent(char* out, size_t size) const {
+    size_t n = 0;
+    const size_t have = bytes_ < kRecent ? bytes_ : kRecent;
+    for (size_t i = 0; i < have && n + 1 < size; ++i) {
+        out[n++] = recent_[(bytes_ - have + i) % kRecent];
+    }
+    if (size > 0) out[n] = '\0';
+}
+
 NmeaParser::Sentence NmeaParser::feed(char c) {
+    // Printable only, and no commas (they would split the log line).
+    recent_[bytes_ % kRecent] = (c >= 32 && c < 127 && c != ',') ? c : (c == ',' ? ';' : '?');
+    ++bytes_;
     if (c == '$') {
         in_sentence_ = true;
         len_ = 0;

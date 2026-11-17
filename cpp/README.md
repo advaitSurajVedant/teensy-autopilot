@@ -21,7 +21,7 @@ Wiring is in exactly one file: `src/config/board_pins.h`.
 ## Quick start
 
 ```sh
-pip install platformio pyserial
+pip install platformio pyserial matplotlib
 pio run -e flight -t upload             # the autopilot
 python tools/bench.py list              # bring-up tests, one peripheral at a time
 python tools/bench.py run baro          # upload, record, change config, check, report

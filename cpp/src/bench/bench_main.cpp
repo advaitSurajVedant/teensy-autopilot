@@ -146,12 +146,20 @@ Periodic health_timer(1000);
 // ------------------------------------------------------------------ target-specific extras
 #if defined(BENCH_GPS)
 Periodic stat_timer(1000);
-void print_schema_extra(void*, LogOutput& out) { write_schema(out, "gpsstat", "sentences,checksum_errors,baud"); }
+void print_schema_extra(void*, LogOutput& out) { write_schema(out, "gpsstat", "bytes,sentences,checksum_errors,baud"); }
 void extra_loop(uint32_t now) {
     if (stat_timer.ready(now)) {
         LogLine line("gpsstat", now);
-        line.u(device.parser().sentences()).u(device.parser().checksum_errors()).u(device.current_baud());
+        line.u(device.parser().bytes()).u(device.parser().sentences()).u(device.parser().checksum_errors());
+        line.u(device.current_baud());
         usb_log.write(line);
+        // What the wire actually carries (',' shown as ';'). Readable NMEA = wiring OK;
+        // garbage = wrong baud; nothing = no signal on pin 0 (check TX->RX1 and power).
+        char text[64];
+        device.parser().recent(text, sizeof(text));
+        LogLine raw("#gpsraw", now);
+        raw.s(text);
+        usb_log.write(raw);
     }
 }
 #elif defined(BENCH_RADIO)

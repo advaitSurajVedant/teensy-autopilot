@@ -4,7 +4,9 @@
 //   * calibrated gyroscope -> body rates
 // One ImuSample is published per rotation-vector report, carrying the latest gyro.
 //
-// If the sensor resets itself, reports are re-enabled. If nothing arrives for
+// begin() after the first start only re-sends the report settings (that's how a
+// rate change is applied), and falls back to a full re-init if that fails. If the
+// sensor resets itself, reports are re-enabled. If nothing arrives for
 // `timeout_ms`, the driver re-initializes the sensor. Note that initialization
 // blocks the I2C task for a few hundred ms (inside Adafruit's begin_I2C).
 #pragma once
@@ -39,10 +41,13 @@ public:
     uint32_t resets_seen() const { return resets_; }
 
 private:
+    bool open_sensor();
     bool enable_reports();
 
     Bno085Config& config_;
     bool initialized_ = false;
+    bool opened_ = false;        // SH-2 session open (the library allows only one)
+    bool reconfigure_ = false;   // re-send report settings on the next poll
     uint32_t last_report_ms_ = 0;
     uint32_t retry_at_ms_ = 0;
     uint32_t resets_ = 0;

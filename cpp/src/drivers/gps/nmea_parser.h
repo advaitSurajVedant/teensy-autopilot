@@ -34,6 +34,10 @@ public:
     const NmeaFix& fix() const { return fix_; }
     uint32_t checksum_errors() const { return checksum_errors_; }
     uint32_t sentences() const { return sentences_; }
+    uint32_t bytes() const { return bytes_; }  // everything received, valid or not
+    // The last kRecent bytes received, non-printable ones as '?', oldest first.
+    // Lets the bench show what the wire carries when nothing parses (wrong baud).
+    void recent(char* out, size_t size) const;
 
     // "$PMTK...*hh\r\n" with the checksum filled in. Returns length or 0.
     static size_t make_command(const char* body, char* out, size_t size);
@@ -50,6 +54,9 @@ private:
     NmeaFix fix_;
     uint32_t checksum_errors_ = 0;
     uint32_t sentences_ = 0;
+    uint32_t bytes_ = 0;
+    static constexpr size_t kRecent = 60;
+    char recent_[kRecent] = {};
 };
 
 namespace nmea {

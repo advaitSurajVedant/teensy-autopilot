@@ -26,14 +26,33 @@ bool Bno085::enable_reports() {
 
 void Bno085::begin(uint32_t now_ms) {
     health_.starting(now_ms);
-    initialized_ = false;
     retry_at_ms_ = now_ms;
+    if (initialized_) {
+        reconfigure_ = true;  // already talking: just apply the new settings
+        last_report_ms_ = now_ms;
+    }
+}
+
+bool Bno085::open_sensor() {
+    // Adafruit's library keeps one SH-2/SHTP session (MAX_INSTANCES = 1) and
+    // begin_I2C() opens a new one without closing the old one, so every
+    // re-init after the first would fail. Close ours first.
+    if (opened_) {
+        sh2_close();
+        opened_ = false;
+    }
+    // Only try when the chip answers. Then a failed begin_I2C() means the session
+    // was opened but the product-ID query failed, so it must be closed next time.
+    Wire.beginTransmission(static_cast<uint8_t>(config_.address));
+    if (Wire.endTransmission() != 0) return false;
+    opened_ = true;
+    return sensor_.begin_I2C(static_cast<uint8_t>(config_.address), &Wire) && enable_reports();
 }
 
 void Bno085::poll(uint32_t now_ms) {
     if (!initialized_) {
         if (!time_reached(now_ms, retry_at_ms_)) return;
-        initialized_ = sensor_.begin_I2C(static_cast<uint8_t>(config_.address), &Wire) && enable_reports();
+        initialized_ = open_sensor();
         if (!initialized_) {
             health_.fault(now_ms);
             retry_at_ms_ = now_ms + kRetryMs;
@@ -41,6 +60,15 @@ void Bno085::poll(uint32_t now_ms) {
         }
         last_report_ms_ = now_ms;
         return;
+    }
+
+    if (reconfigure_) {
+        reconfigure_ = false;
+        if (!enable_reports()) {
+            initialized_ = false;  // fall back to a full re-init
+            retry_at_ms_ = now_ms;
+            return;
+        }
     }
 
     if (sensor_.wasReset()) {  // sensor rebooted itself: its reports are off again
