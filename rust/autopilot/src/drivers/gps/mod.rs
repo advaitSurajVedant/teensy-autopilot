@@ -114,7 +114,9 @@ impl Gps {
             }
             // One sample per fix epoch, on RMC (MediaTek sends GGA first).
             let f = *self.parser.fix();
-            if self.last_published_time == Some(f.rmc_time) {
+            // Without satellites some modules send RMC with an empty time field (0):
+            // publish every one then, so the rate still shows the module is alive.
+            if f.rmc_time != 0 && self.last_published_time == Some(f.rmc_time) {
                 continue;
             }
             self.last_published_time = Some(f.rmc_time);

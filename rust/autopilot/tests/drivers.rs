@@ -228,6 +228,21 @@ fn gps_driver_epochs_and_baud_switching() {
     assert_eq!(uart.baud, 9600);
 }
 
+#[test]
+fn gps_without_satellites_still_publishes() {
+    // No sky view: RMC arrives with an empty time field. Every one is a sample.
+    let mut uart = FakeUart::new();
+    let cfg = GpsConfig::default();
+    let mut gps = Gps::new();
+    gps.begin(&mut uart, &cfg, 0);
+    for t in [100, 300] {
+        uart.feed(b"$GNRMC,,V,,,,,,,,,,N*4D\r\n");
+        gps.poll(&mut uart, &cfg, t);
+        let s = gps.slot.take().expect("sample without a fix");
+        assert_eq!(s.fix, 0);
+    }
+}
+
 // ---------------------------------------------------------------- Radio
 #[test]
 fn radio_decodes_rc_and_rejects_ignore_values() {
