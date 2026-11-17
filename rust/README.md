@@ -23,7 +23,7 @@ Wiring is in exactly one file: `firmware/src/board.rs`.
 
 ```sh
 # once: rustup (https://rustup.rs) and
-pip install platformio pyserial
+pip install platformio pyserial matplotlib
 pio run -e flight -t upload             # the autopilot (cargo builds, PlatformIO uploads)
 python tools/bench.py list              # bring-up tests, one peripheral at a time
 python tools/bench.py run baro          # upload, record, change config, check, report

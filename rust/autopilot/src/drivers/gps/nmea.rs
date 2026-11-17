@@ -52,7 +52,19 @@ pub struct NmeaParser {
     fix: NmeaFix,
     checksum_errors: u32,
     sentences: u32,
+    bytes: u32,
+    recent: Recent,
 }
+
+/// Ring of the last received bytes (arrays this long have no `Default`).
+struct Recent([u8; RECENT]);
+impl Default for Recent {
+    fn default() -> Self {
+        Recent([0; RECENT])
+    }
+}
+
+const RECENT: usize = 60;
 
 /// `ddmm.mmmm` + hemisphere -> signed degrees.
 pub fn parse_coordinate(value: &str, hemisphere: &str) -> f64 {
@@ -85,8 +97,28 @@ impl NmeaParser {
     pub fn sentences(&self) -> u32 {
         self.sentences
     }
+    /// Everything received, valid or not.
+    pub fn bytes(&self) -> u32 {
+        self.bytes
+    }
+    /// The last bytes received (non-printable as '?', ',' as ';'), oldest first.
+    /// Shows what the wire carries when nothing parses (wrong baud, bad wiring).
+    pub fn recent(&self) -> heapless::String<RECENT> {
+        let have = (self.bytes as usize).min(RECENT);
+        let mut out = heapless::String::new();
+        for i in 0..have {
+            let _ = out.push(self.recent.0[(self.bytes as usize - have + i) % RECENT] as char);
+        }
+        out
+    }
 
     pub fn feed(&mut self, c: u8) -> Option<Sentence> {
+        self.recent.0[self.bytes as usize % RECENT] = match c {
+            b',' => b';',
+            32..=126 => c,
+            _ => b'?',
+        };
+        self.bytes = self.bytes.wrapping_add(1);
         match c {
             b'$' => {
                 self.in_sentence = true;

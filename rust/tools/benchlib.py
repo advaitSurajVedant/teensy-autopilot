@@ -12,6 +12,7 @@ from __future__ import annotations
 import csv
 import math
 import statistics
+import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -47,7 +48,9 @@ def read_session_log(path: Path):
 
 
 class Link:
-    """Line-oriented serial connection that tags every line with the current phase."""
+    """Serial connection read by a background thread, so nothing is lost while the
+    tool waits for you (the Teensy drops USB data if the PC stops reading).
+    Every line is tagged with the phase that was current when it arrived."""
 
     def __init__(self, port: str, raw_log: Path):
         import serial  # pyserial
@@ -61,6 +64,10 @@ class Link:
         self.pending = b""
         self.lines: list[tuple[float, str, str]] = []  # (host time, phase, line)
         self._phase = "setup"
+        self._lock = threading.Lock()
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._reader, daemon=True)
+        self._thread.start()
 
     @property
     def phase(self):
@@ -69,38 +76,44 @@ class Link:
     @phase.setter
     def phase(self, name):
         # Phase markers are stored in session.log so a saved session can be re-checked.
-        self._phase = name
-        self.raw.write(f"@phase {name}\n")
+        with self._lock:
+            self._phase = name
+            self.raw.write(f"@phase {name}\n")
 
-    def close(self):
-        self.ser.close()
-        self.raw.close()
-
-    def send(self, command: str):
-        self.raw.write(f"> {command}\n")
-        self.ser.write((command + "\n").encode())
-        self.ser.flush()
-
-    def pump(self, seconds: float, echo=None):
-        end = time.time() + seconds
-        while time.time() < end:
-            chunk = self.ser.read(4096)
+    def _reader(self):
+        while not self._stop.is_set():
+            try:
+                chunk = self.ser.read(4096)
+            except Exception:  # port vanished (board reset / unplugged)
+                time.sleep(0.2)
+                continue
             if not chunk:
                 continue
             self.pending += chunk
             *complete, self.pending = self.pending.split(b"\n")
-            for raw in complete:
-                line = raw.decode("utf-8", "replace").rstrip("\r")
-                if not line:
-                    continue
-                self.lines.append((time.time(), self.phase, line))
-                self.raw.write(line + "\n")
-                if echo:
-                    echo(line)
+            with self._lock:
+                for raw in complete:
+                    line = raw.decode("utf-8", "replace").rstrip("\r")
+                    if line:
+                        self.lines.append((time.time(), self._phase, line))
+                        self.raw.write(line + "\n")
 
-    def command(self, command: str, settle_s: float = 0.5, echo=None):
-        self.send(command)
-        self.pump(settle_s, echo)
+    def close(self):
+        self._stop.set()
+        self._thread.join(1)
+        self.ser.close()
+        self.raw.close()
+
+    def send(self, command: str):
+        with self._lock:
+            self.raw.write(f"> {command}\n")
+        self.ser.write((command + "\n").encode())
+        self.ser.flush()
+
+    def snapshot(self, start=0):
+        """Lines received since index `start` (safe while the reader runs)."""
+        with self._lock:
+            return self.lines[start:]
 
 
 # ---------------------------------------------------------------- parsing
@@ -115,13 +128,17 @@ class Session:
     def parse(cls, lines):
         s = cls()
         for _, phase, line in lines:
+            # "settle:<phase>" = commands that prepare <phase> and the restart
+            # right after them. Their console replies belong to <phase>; their
+            # data doesn't (it's from the old config or a restarting device).
+            meta_phase = phase.split(":", 1)[1] if phase.startswith("settle:") else phase
             if line.startswith("#"):
                 parts = line[1:].split(",")
                 if parts[0] == "hello":
                     s.hello = parts[1:]
                 elif parts[0] == "schema" and len(parts) > 2:
                     s.schemas[parts[1]] = parts[2:]
-                s.meta.append((phase, line))
+                s.meta.append((meta_phase, line))
                 continue
             parts = line.split(",")
             names = s.schemas.get(parts[0])
@@ -180,12 +197,26 @@ def stats_of(rows, fieldname):
     }
 
 
-def sample_rate(rows):
-    """Samples per second from the device timestamps (t_ms)."""
+def timing(rows):
+    """Sample rate from the device timestamps, and gaps where data went missing.
+
+    A gap is an interval much longer than usual (lost on the way to the PC, or the
+    device stalled). Gaps are left out of the rate and reported separately."""
     t = [r["t_ms"] for r in rows if isinstance(r.get("t_ms"), float)]
     if len(t) < 3 or t[-1] <= t[0]:
-        return 0.0
-    return (len(t) - 1) / ((t[-1] - t[0]) / 1000.0)
+        return {"rate": 0.0, "gaps": 0, "gap_s": 0.0, "n": len(t)}
+    dts = [b - a for a, b in zip(t, t[1:])]
+    typical = statistics.median(dts)
+    limit = max(4 * typical, typical + 100)
+    good = [d for d in dts if d <= limit]
+    bad = [d for d in dts if d > limit]
+    span = sum(good)
+    rate = len(good) / (span / 1000.0) if span > 0 else 0.0
+    return {"rate": rate, "gaps": len(bad), "gap_s": sum(bad) / 1000.0, "n": len(t)}
+
+
+def sample_rate(rows):
+    return timing(rows)["rate"]
 
 
 class Checker:
@@ -199,10 +230,17 @@ class Checker:
     def _add(self, phase, name, passed, value, limit, note=""):
         self.results.append(Result(phase, name, bool(passed), _fmt(value), limit, note))
 
-    def rate(self, phase, stream, lo, hi, key=None):
-        r = sample_rate(self.s.stream(stream, phase))
+    def rate(self, phase, stream, lo, hi, key=None, device=None):
+        tm = timing(self.s.stream(stream, phase))
+        r = tm["rate"]
         self.metrics[(phase, key or f"{stream}.rate")] = r
-        self._add(phase, f"{stream} sample rate (Hz)", lo <= r <= hi, r, f"{lo}..{hi}")
+        # The device also measures its own rate (health lines): show it alongside.
+        board = [h["rate_hz"] for h in self.s.stream("health", phase, device=device or stream)
+                 if isinstance(h.get("rate_hz"), float)]
+        note = f"board says {statistics.median(board):.4g} Hz" if board else ""
+        self._add(phase, f"{stream} sample rate (Hz)", lo <= r <= hi, r, f"{lo}..{hi}", note)
+        self._add(phase, f"{stream} data gaps", tm["gaps"] == 0, f"{tm['gaps']} ({tm['gap_s']:.1f} s)", "0",
+                  "samples missing between board and PC" if tm["gaps"] else "")
 
     def count(self, phase, stream, minimum):
         n = len(self.s.stream(stream, phase))

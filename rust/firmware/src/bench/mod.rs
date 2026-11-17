@@ -288,7 +288,7 @@ mod target {
         fn schemas(&self) -> &'static [(&'static str, &'static str)] {
             &[
                 (GpsSample::STREAM, GpsSample::FIELDS),
-                ("gpsstat", "sentences,checksum_errors,baud"),
+                ("gpsstat", "bytes,sentences,checksum_errors,baud"),
             ]
         }
         fn params(&mut self) -> &mut dyn Params {
@@ -308,10 +308,16 @@ mod target {
             if self.stats.ready(now) {
                 let p = self.dev.parser();
                 let mut l = LogLine::start("gpsstat", now);
-                l.u(p.sentences())
+                l.u(p.bytes())
+                    .u(p.sentences())
                     .u(p.checksum_errors())
                     .u(self.dev.current_baud());
                 log_line(log, Some(l), logging);
+                // What the wire carries: readable NMEA = wiring OK, garbage = wrong
+                // baud, nothing = no signal on pin 0 (check GPS TX -> RX1, power).
+                let mut raw = LogLine::start("#gpsraw", now);
+                raw.s(&p.recent());
+                log_line(log, Some(raw), logging);
             }
         }
     }
