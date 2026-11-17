@@ -228,6 +228,21 @@ TEST(gps_driver_publishes_one_sample_per_epoch_and_switches_baud) {
     CHECK(!gps.take(s));  // no new epoch
 }
 
+TEST(gps_without_satellites_still_publishes) {
+    // No sky view: RMC arrives with an empty time field. Every one is a sample.
+    fake::Uart uart;
+    GpsConfig config;
+    GpsNmea gps(uart, config);
+    gps.begin(0);
+    for (uint32_t t : {100u, 300u}) {
+        uart.feed("$GNRMC,,V,,,,,,,,,,N*4D\r\n");
+        gps.poll(t);
+        GpsSample s;
+        CHECK(gps.take(s));
+        CHECK(s.fix == 0);
+    }
+}
+
 TEST(gps_driver_falls_back_to_default_baud_when_silent) {
     fake::Uart uart;
     GpsConfig config;

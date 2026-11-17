@@ -65,7 +65,9 @@ void GpsNmea::poll(uint32_t now_ms) {
 
         // One sample per fix epoch, on RMC (MediaTek sends GGA first, then RMC).
         const NmeaFix& f = parser_.fix();
-        if (f.rmc_time == last_published_time_) continue;
+        // Without satellites some modules send RMC with an empty time field (0):
+        // publish every one then, so the rate still shows the module is alive.
+        if (f.rmc_time != 0 && f.rmc_time == last_published_time_) continue;
         last_published_time_ = f.rmc_time;
         GpsSample sample;
         sample.t_ms = now_ms;
