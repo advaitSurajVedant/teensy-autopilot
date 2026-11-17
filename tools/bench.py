@@ -6,16 +6,22 @@ change its config, check the results and write a report you can keep as proof.
     python tools/bench.py run baro                 upload + run the baro plan + report
     python tools/bench.py run imu --no-upload      board already has bench_imu on it
     python tools/bench.py run system               the full flight firmware
-    python tools/bench.py monitor                  live console; everything you type and see is recorded
+    python tools/bench.py monitor baro             live graphs + console: type set/restart and watch it change
     python tools/bench.py check <results folder>   re-run the checks on a saved session
 
+While a test runs, a window shows live graphs, what to do right now and a
+countdown (`--no-plot` for text only). Steps that need you wait for Enter.
+
 Results go to bench_results/<device>/<YYYYmmdd-HHMMSS>/:
+    report.md      PASS/FAIL, wiring, firmware, config, every check and its value
+    plots.png      the whole run graphed, phases shaded
     session.log    every line from the board, plus your commands ("> ...")
     <stream>.csv   one CSV per data stream, with the phase of each row
-    report.md      what was connected, firmware identity, config, every check and its value
-    report.json    the same, machine readable
+    report.json    the same as report.md, machine readable
 
-Needs: Python 3.9+, pyserial (`pip install pyserial`), PlatformIO + rustup for uploads.
+Needs: Python 3.9+, pyserial, matplotlib, PlatformIO for uploads:
+    pip install pyserial matplotlib platformio
+    (uv: uv run --with pyserial --with matplotlib --with platformio python tools/bench.py ...)
 """
 from __future__ import annotations
 
@@ -25,10 +31,12 @@ import json
 import platform
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import benchlib  # noqa: E402
+import benchplot  # noqa: E402
 from bench_plans import PLANS  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -53,14 +61,28 @@ def upload(env):
         raise SystemExit("Upload failed (press the Teensy's button if the loader is waiting).")
 
 
-def echo(line):
-    if line.startswith("#") or line.startswith("health"):
-        print("   ", line)
+def echo_new(link, shown):
+    """Print console replies and state changes as they arrive (data goes to the graphs)."""
+    new = link.snapshot(shown)
+    for _, _, line in new:
+        if line.startswith("#") and not line.startswith(("#gpsraw", "#schema", "#param,")):
+            print("   ", line)
+    return shown + len(new)
+
+
+def show_setup(plan, auto):
+    print(f"\n== {plan.summary}\n")
+    print("Wiring:")
+    for i, step in enumerate(plan.setup or [plan.needs], 1):
+        print(f"  {i}. {step}")
+    print("  Then plug the Teensy into USB.")
+    if not auto:
+        input("\nWired up? Press Enter to build and upload... ")
 
 
 def run_plan(name, args):
     plan = PLANS[name]
-    print(f"\n== {name}: {plan.summary}\n   connect: {plan.needs}\n")
+    show_setup(plan, args.auto)
     if not args.no_upload:
         upload(plan.env)
     port = benchlib.find_port(args.port)
@@ -68,39 +90,53 @@ def run_plan(name, args):
     out = ROOT / "bench_results" / name / stamp
     out.mkdir(parents=True, exist_ok=True)
     link = benchlib.Link(port, out / "session.log")
+    view = benchplot.LiveView(link, plan.plots, f"bench {name}", enabled=not args.no_plot)
     skipped = set()
+    shown = 0
     try:
-        link.pump(1.5, echo)  # let the board boot / settle
+        view.wait(1.5, "Connecting...")  # let the board boot / settle
         for cmd in ("hello", "schema", f"params {PARAM_PREFIX[name]}".strip()):
-            link.command(cmd, 0.5, echo)
-        prompt_pending = False
+            link.send(cmd)
+            view.wait(0.4)
+        shown = echo_new(link, shown)
+        skip_next_phase = False
         steps = list(plan.steps)
         for index, step in enumerate(steps):
             kind = step[0]
             if kind == "prompt":
                 if args.auto:
-                    prompt_pending = True
+                    skip_next_phase = True
                     continue
-                input(f"\n>>> {step[1]}\n    Press Enter when ready... ")
+                view.wait_enter(step[1])
             elif kind == "cmd":
-                # A command belongs to the phase it prepares, so its echo and the
-                # "#param_set" line land in that phase's part of the record.
+                # Console replies belong to the phase being prepared; data until that
+                # phase starts is tagged "settle:" and not checked (old config, restart).
                 upcoming = next((s[1] for s in steps[index:] if s[0] == "phase"), "end")
-                link.phase = upcoming
+                link.phase = f"settle:{upcoming}"
                 print(f"  > {step[1]}")
-                link.command(step[1], 0.6, echo)
+                link.send(step[1])
+                view.wait(0.6, f"Configuring: {step[1]}", "steelblue")
+                if index + 1 < len(steps) and steps[index + 1][0] != "cmd":
+                    view.wait(1.0, "Letting the device settle...", "steelblue")  # restart transient
             elif kind == "phase":
-                if prompt_pending:  # an interactive phase in --auto mode: skip it
-                    prompt_pending = False
-                    skipped.add(step[1])
+                phase, seconds = step[1], step[2]
+                todo = step[3] if len(step) > 3 else ""
+                if skip_next_phase:  # it needed an operator and --auto is on
+                    skip_next_phase = False
+                    skipped.add(phase)
                     continue
-                link.phase = step[1]
-                print(f"  recording '{step[1]}' for {step[2]} s ...")
-                link.pump(step[2], echo)
+                link.phase = phase
+                print(f"  recording '{phase}' for {seconds} s: {todo}")
+                view.wait(seconds, f"RECORDING '{phase}' ({{left}} s): {todo}", "green")
                 link.phase = "between"
+            shown = echo_new(link, shown)
         link.phase = "end"
-        link.command("status", 0.5, echo)
+        link.send("status")
+        view.wait(0.5, "Finishing...")
+        echo_new(link, shown)
+        view.save(out / "live_view.png")
     finally:
+        view.close()
         link.close()
     return finish(name, out, link.lines, port, skipped)
 
@@ -111,13 +147,15 @@ def finish(name, out, lines, port, skipped=()):
     session.write_csvs(out)
     checker = benchlib.Checker(session)
     plan.checks(checker)
-    write_report(name, plan, out, session, checker, port, skipped)
+    plots = plan.plots or benchplot.auto_plots(session.schemas)
+    has_plot = benchplot.plot_session(session, plots, out / "plots.png", f"{name}: {plan.summary}")
+    write_report(name, plan, out, session, checker, port, skipped, has_plot)
     verdict = "PASS" if checker.passed else "FAIL"
     print(f"\n{verdict}: {sum(r.passed for r in checker.results)}/{len(checker.results)} checks. Report: {out / 'report.md'}")
     return 0 if checker.passed else 1
 
 
-def write_report(name, plan, out, session, checker, port, skipped):
+def write_report(name, plan, out, session, checker, port, skipped, has_plot=False):
     gs = git_state()
     params = [line[len("#param,"):] for _, line in session.meta if line.startswith("#param,")]
     changes = [line for _, line in session.meta if line.startswith("#param_set")]
@@ -142,6 +180,11 @@ def write_report(name, plan, out, session, checker, port, skipped):
     md += ["## Checks", "", "| Phase | Check | Measured | Limit | Result | Note |", "|---|---|---|---|---|---|"]
     for r in checker.results:
         md.append(f"| {r.phase} | {r.name} | {r.value} | {r.limit} | {'PASS' if r.passed else '**FAIL**'} | {r.note} |")
+    if not checker.passed and plan.troubleshoot:
+        md += ["", "## If something failed, check", ""] + [f"- {t}" for t in plan.troubleshoot]
+    if has_plot:
+        md += ["", "## Data", "", "![plots](plots.png)"]
+    md += ["", "## Wiring used", ""] + [f"- {w}" for w in plan.setup or [plan.needs]]
     md += ["", "## Configuration at start", "", "```"] + (params or ["(none reported)"]) + ["```", ""]
     md += ["## Configuration changes during the test", "", "```"] + (changes or ["(none)"]) + ["```", ""]
     md += ["Raw data: `session.log`; per-stream CSVs in this folder."]
@@ -149,7 +192,7 @@ def write_report(name, plan, out, session, checker, port, skipped):
 
 
 def monitor(args):
-    """Interactive console that records everything (for manual experiments)."""
+    """Live graphs + console that records everything (manual experiments)."""
     import threading
 
     port = benchlib.find_port(args.port)
@@ -158,43 +201,48 @@ def monitor(args):
     out.mkdir(parents=True, exist_ok=True)
     link = benchlib.Link(port, out / "session.log")
     link.phase = "manual"
-    stop = threading.Event()
-    quiet = {"on": not args.verbose}
+    plan = PLANS.get(args.device) if args.device else None
+    link.send("hello")
+    link.send("schema")
+    time.sleep(0.5)
+    plots = plan.plots if plan and plan.plots else benchplot.auto_plots(benchlib.Session.parse(link.snapshot()).schemas)
+    view = benchplot.LiveView(link, plots, "bench monitor", enabled=not args.no_plot)
+    print(f"Recording to {out}.\nType commands: help, params, set <name> <value>, restart <device>, ...\n"
+          "'phase <name>' tags the data that follows (shows up in the CSVs and plots.png); 'quit' ends.")
+    commands = []
+    done = threading.Event()
 
     def reader():
-        while not stop.is_set():
-            link.pump(0.1)
-    t = threading.Thread(target=reader, daemon=True)
-    t.start()
-    print(f"Recording to {out}. Type commands (help, params, set ...). 'phase <name>' tags the "
-          "following data; ':v' toggles showing data lines; Ctrl-C or 'quit' ends.")
-    link.command("hello", 0.3)
-    link.command("schema", 0.3)
+        try:
+            while not done.is_set():
+                commands.append(input())
+        except (EOFError, KeyboardInterrupt):
+            done.set()
+    threading.Thread(target=reader, daemon=True).start()
     shown = 0
+    view.set_banner("Live - type commands in the terminal")
     try:
-        while True:
-            for _, _, line in link.lines[shown:]:
-                if line.startswith("#") or not quiet["on"]:
-                    print("   ", line)
-            shown = len(link.lines)
-            cmd = input("> ").strip()
-            if cmd in ("quit", "exit"):
-                break
-            if cmd == ":v":
-                quiet["on"] = not quiet["on"]
-                continue
-            if cmd.startswith("phase "):
-                link.phase = cmd.split(None, 1)[1]
-                continue
-            if cmd:
-                link.send(cmd)
-    except (KeyboardInterrupt, EOFError):
+        while not done.is_set():
+            while commands:
+                cmd = commands.pop(0).strip()
+                if cmd in ("quit", "exit"):
+                    done.set()
+                elif cmd.startswith("phase "):
+                    link.phase = cmd.split(None, 1)[1]
+                    view.set_banner(f"Phase: {link.phase}")
+                elif cmd:
+                    link.send(cmd)
+            shown = echo_new(link, shown)
+            view.tick()
+            time.sleep(0.03)
+    except KeyboardInterrupt:
         pass
-    stop.set()
-    t.join(1)
+    view.save(out / "live_view.png")
+    view.close()
     link.close()
     session = benchlib.Session.parse(link.lines)
     session.write_csvs(out)
+    benchplot.plot_session(session, plots, out / "plots.png", "monitor")
     print(f"Saved {len(link.lines)} lines to {out}")
 
 
@@ -213,16 +261,20 @@ def main():
     r.add_argument("--port")
     r.add_argument("--no-upload", action="store_true")
     r.add_argument("--auto", action="store_true", help="skip steps that need an operator")
+    r.add_argument("--no-plot", action="store_true", help="no graph window")
     m = sub.add_parser("monitor")
+    m.add_argument("device", nargs="?", choices=sorted(PLANS), help="which graphs to show")
     m.add_argument("--port")
-    m.add_argument("--verbose", action="store_true")
+    m.add_argument("--no-plot", action="store_true")
     c = sub.add_parser("check")
     c.add_argument("folder")
     args = ap.parse_args()
 
     if args.cmd == "list":
         for k, p in PLANS.items():
-            print(f"{k:9s} {p.env:15s} {p.summary}\n{'':25s} connect: {p.needs}")
+            print(f"{k:9s} {p.env:15s} {p.summary}")
+            for w in p.setup:
+                print(f"{'':12s}- {w}")
         return 0
     if args.cmd == "run":
         return run_plan(args.device, args)
