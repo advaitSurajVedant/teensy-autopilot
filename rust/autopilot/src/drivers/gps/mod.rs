@@ -9,7 +9,7 @@ pub mod nmea;
 
 use core::fmt::Write;
 
-use crate::core::{elapsed, time_reached, Health};
+use crate::core::{Duration, Health, Instant};
 use crate::drivers::{ByteStream, Slot};
 use crate::messages::GpsSample;
 use nmea::{NmeaParser, Sentence};
@@ -36,17 +36,18 @@ crate::impl_params!(GpsConfig {
     rate_hz: Int "gps.rate_hz" [1, 10] RESTART "fixes per second",
 });
 
-const SILENCE_TIMEOUT_MS: u32 = 3000;
-const BAUD_SWITCH_DELAY_MS: u32 = 100;
+const SILENCE_TIMEOUT: Duration = Duration::from_ms(3000);
+const BAUD_SWITCH_DELAY: Duration = Duration::from_ms(100);
 
 #[derive(Default)]
 pub struct Gps {
     pub health: Health,
     pub slot: Slot<GpsSample>,
+    config: GpsConfig,
     parser: NmeaParser,
     baud: u32,
-    last_sentence_ms: u32,
-    switch_at_ms: u32,
+    last_sentence: Instant,
+    switch_at: Instant,
     switch_pending: bool,
     last_published_time: Option<u32>,
 }
@@ -56,6 +57,11 @@ crate::sensor_device_info!(Gps, "gps", GpsSample, 2000);
 impl Gps {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Stores the config; applies at the next `begin()`.
+    pub fn configure(&mut self, config: &GpsConfig) {
+        self.config = *config;
     }
 
     pub fn parser(&self) -> &NmeaParser {
@@ -70,7 +76,8 @@ impl Gps {
         uart.write(line.as_bytes());
     }
 
-    fn configure_module<U: ByteStream>(&mut self, uart: &mut U, config: &GpsConfig, now: u32) {
+    fn configure_module<U: ByteStream>(&mut self, uart: &mut U, now: Instant) {
+        let config = self.config;
         Self::send(uart, "PMTK314,0,1,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0"); // RMC + GGA only
         let rate = config.rate_hz.clamp(1, 10);
         let mut body: heapless::String<32> = heapless::String::new();
@@ -81,26 +88,27 @@ impl Gps {
             let _ = write!(body, "PMTK251,{}", config.baud_target);
             Self::send(uart, &body);
             self.switch_pending = true;
-            self.switch_at_ms = now.wrapping_add(BAUD_SWITCH_DELAY_MS);
+            self.switch_at = now + BAUD_SWITCH_DELAY;
         }
     }
 
-    pub fn begin<U: ByteStream>(&mut self, uart: &mut U, config: &GpsConfig, now: u32) {
+    pub fn begin<U: ByteStream>(&mut self, uart: &mut U, now: Instant) {
         self.health.starting(now);
-        self.baud = config.baud_default as u32;
+        self.baud = self.config.baud_default as u32;
         uart.set_baud(self.baud);
-        self.last_sentence_ms = now;
+        self.last_sentence = now;
         self.switch_pending = false;
-        self.configure_module(uart, config, now);
+        self.configure_module(uart, now);
     }
 
-    pub fn poll<U: ByteStream>(&mut self, uart: &mut U, config: &GpsConfig, now: u32) {
-        if self.switch_pending && time_reached(now, self.switch_at_ms) {
+    pub fn poll<U: ByteStream>(&mut self, uart: &mut U, now: Instant) {
+        let config = self.config;
+        if self.switch_pending && now >= self.switch_at {
             self.switch_pending = false;
             self.baud = config.baud_target as u32;
             uart.set_baud(self.baud);
-            self.configure_module(uart, config, now);
-            self.last_sentence_ms = now;
+            self.configure_module(uart, now);
+            self.last_sentence = now;
         }
 
         for _ in 0..config.max_bytes_per_poll {
@@ -108,7 +116,7 @@ impl Gps {
             let Some(sentence) = self.parser.feed(c) else {
                 continue;
             };
-            self.last_sentence_ms = now;
+            self.last_sentence = now;
             if sentence != Sentence::Rmc {
                 continue;
             }
@@ -122,7 +130,7 @@ impl Gps {
             self.last_published_time = Some(f.rmc_time);
             let same_epoch = f.gga_time == f.rmc_time;
             let sample = GpsSample {
-                t_ms: now,
+                t: now,
                 fix: match (f.rmc_valid, same_epoch) {
                     (true, true) => f.quality,
                     (true, false) => 1,
@@ -139,7 +147,7 @@ impl Gps {
             self.slot.publish(sample, now, &mut self.health);
         }
 
-        if elapsed(now, self.last_sentence_ms) > SILENCE_TIMEOUT_MS {
+        if now - self.last_sentence > SILENCE_TIMEOUT {
             self.health.error(1);
             self.baud = if self.baud == config.baud_default as u32 {
                 config.baud_target as u32
@@ -148,8 +156,8 @@ impl Gps {
             };
             uart.set_baud(self.baud);
             self.switch_pending = false;
-            self.configure_module(uart, config, now);
-            self.last_sentence_ms = now;
+            self.configure_module(uart, now);
+            self.last_sentence = now;
         }
     }
 }

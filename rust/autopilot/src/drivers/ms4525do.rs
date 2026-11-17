@@ -4,8 +4,8 @@
 
 use embedded_hal::i2c::I2c;
 
-use crate::core::{Health, Periodic};
-use crate::drivers::Slot;
+use crate::core::{Duration, Health, Instant, Periodic};
+use crate::drivers::{I2cDevice, I2cDriver, Slot};
 use crate::messages::AirspeedSample;
 
 #[derive(Clone, Copy, Debug)]
@@ -89,6 +89,7 @@ pub fn airspeed_from_pressure(diff_pa: f32, density: f32) -> f32 {
 pub struct Ms4525do {
     pub health: Health,
     pub slot: Slot<AirspeedSample>,
+    config: Ms4525Config,
     timer: Periodic,
     zero_count: i32,
     zero_sum: f64,
@@ -102,12 +103,11 @@ impl Ms4525do {
         Self::default()
     }
 
-    pub fn begin(&mut self, config: &Ms4525Config, now: u32) {
-        self.health.starting(now);
-        self.timer = Periodic::new(config.period_ms as u32);
-        self.zero_count = 0;
-        self.zero_sum = 0.0;
-        self.zero_pa = config.zero_pa;
+    /// Stores the config (all settings apply right away).
+    pub fn configure(&mut self, config: &Ms4525Config) {
+        self.config = *config;
+        self.timer
+            .set_period(Duration::from_ms_param(config.period_ms));
     }
 
     /// The offset in use (measured at startup unless configured).
@@ -115,15 +115,13 @@ impl Ms4525do {
         self.zero_pa
     }
 
-    pub fn zeroed(&self, config: &Ms4525Config) -> bool {
-        self.zero_pa != 0.0 || self.zero_count >= config.zero_samples
+    pub fn zeroed(&self) -> bool {
+        self.zero_pa != 0.0 || self.zero_count >= self.config.zero_samples
     }
 
-    pub fn poll<B: I2c>(&mut self, bus: &mut B, config: &Ms4525Config, now: u32) {
-        self.timer.set_period(config.period_ms as u32);
-        if !self.timer.ready(now) {
-            return;
-        }
+    fn read<B: I2c>(&mut self, bus: &mut B, now: Instant) {
+        let config = self.config;
+        let config = &config;
         let mut b = [0u8; 4];
         if bus.read(config.address as u8, &mut b).is_err() {
             self.health.error(5);
@@ -150,11 +148,34 @@ impl Ms4525do {
         }
         let diff_pa = pa - self.zero_pa;
         let sample = AirspeedSample {
-            t_ms: now,
+            t: now,
             diff_pa,
             temp_c,
             airspeed_mps: airspeed_from_pressure(diff_pa, config.air_density),
         };
         self.slot.publish(sample, now, &mut self.health);
+    }
+}
+
+impl I2cDevice for Ms4525do {
+    fn address(&self) -> u8 {
+        self.config.address as u8
+    }
+
+    fn begin(&mut self, now: Instant) {
+        self.health.starting(now);
+        self.timer = Periodic::new(Duration::from_ms_param(self.config.period_ms));
+        self.zero_count = 0;
+        self.zero_sum = 0.0;
+        self.zero_pa = self.config.zero_pa;
+    }
+}
+
+impl<B: I2c> I2cDriver<B> for Ms4525do {
+    fn poll(&mut self, bus: &mut B, now: Instant) -> Instant {
+        if self.timer.ready(now) {
+            self.read(bus, now);
+        }
+        self.timer.next_due(now)
     }
 }

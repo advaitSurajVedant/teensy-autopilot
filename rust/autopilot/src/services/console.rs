@@ -1,14 +1,14 @@
 //! Text commands on the USB serial port, identical to the C++ branch.
 //!
 //! Replies are '#' lines so they can share the stream with data. Every command is
-//! echoed as `#cmd,<t_ms>,<line>` and every change as `#param_set,<t_ms>,<name>,<value>`,
+//! echoed as `#cmd,<t_us>,<line>` and every change as `#param_set,<t_us>,<name>,<value>`,
 //! so a captured log records exactly what was changed and when.
 //!
 //! Built in: help, hello, schema, status, params [prefix], get, set, restart, log on|off.
 //! Anything else is handed back to the firmware as [`Outcome::Command`].
 
 use crate::core::params::{ParamKind, Params, REBOOT, RESTART};
-use crate::core::{Health, LogLine, LogOutput, SetResult};
+use crate::core::{Health, Instant, LogLine, LogOutput, SetResult};
 use crate::services::health_report::{write_schema, HEALTH_FIELDS};
 
 #[derive(Clone, Copy)]
@@ -116,7 +116,7 @@ impl Console {
     pub fn execute<'l>(
         &mut self,
         line: &'l str,
-        now: u32,
+        now: Instant,
         ctx: &mut Context,
         out: &mut dyn LogOutput,
     ) -> Outcome<'l> {
@@ -195,7 +195,7 @@ impl Console {
         &mut self,
         name: &str,
         value: &str,
-        now: u32,
+        now: Instant,
         ctx: &mut Context,
         out: &mut dyn LogOutput,
     ) {

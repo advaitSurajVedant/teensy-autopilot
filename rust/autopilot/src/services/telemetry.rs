@@ -4,12 +4,12 @@
 //! parameters as the console); ARM/DISARM commands become state-machine requests.
 
 use crate::core::params::{ParamKind, Params};
-use crate::core::Periodic;
+use crate::core::{Duration, Instant, Periodic};
 use crate::drivers::radio::mavlink::{self, id, Frame};
 use crate::drivers::radio::Radio;
 use crate::drivers::ByteStream;
 use crate::messages::{ControlStatus, VehicleState};
-use crate::state_machine::Event;
+use crate::modes::Event;
 
 #[derive(Clone, Copy, Debug)]
 pub struct TelemetryConfig {
@@ -37,14 +37,6 @@ crate::impl_params!(TelemetryConfig {
     gps_raw_hz: Int "tel.gps_hz" [0, 10] LIVE "GPS_RAW_INT rate",
 });
 
-fn period(hz: i32) -> u32 {
-    if hz > 0 {
-        1000 / hz as u32
-    } else {
-        0
-    }
-}
-
 pub struct Telemetry {
     heartbeat: Periodic,
     sys_status: Periodic,
@@ -59,13 +51,13 @@ pub struct Telemetry {
 impl Default for Telemetry {
     fn default() -> Self {
         Self {
-            heartbeat: Periodic::new(1000),
-            sys_status: Periodic::new(1000),
-            attitude: Periodic::new(100),
-            position: Periodic::new(200),
-            hud: Periodic::new(200),
-            gps_raw: Periodic::new(500),
-            param_stream: Periodic::new(100),
+            heartbeat: Periodic::new(Duration::from_secs(1)),
+            sys_status: Periodic::new(Duration::from_secs(1)),
+            attitude: Periodic::every_hz(10),
+            position: Periodic::every_hz(5),
+            hud: Periodic::every_hz(5),
+            gps_raw: Periodic::every_hz(2),
+            param_stream: Periodic::every_hz(10),
             next_param: None,
         }
     }
@@ -160,7 +152,7 @@ impl Telemetry {
     #[allow(clippy::too_many_arguments)]
     pub fn tick<U: ByteStream>(
         &mut self,
-        now: u32,
+        now: Instant,
         cfg: &TelemetryConfig,
         radio: &mut Radio,
         uart: &mut U,
@@ -170,11 +162,12 @@ impl Telemetry {
         sensors_healthy: u32,
     ) {
         use mavlink::*;
-        self.attitude.set_period(period(cfg.attitude_hz));
-        self.position.set_period(period(cfg.position_hz));
-        self.hud.set_period(period(cfg.hud_hz));
-        self.gps_raw.set_period(period(cfg.gps_raw_hz));
-        self.param_stream.set_period(period(cfg.params_per_s));
+        self.attitude.set_period(Duration::from_hz(cfg.attitude_hz));
+        self.position.set_period(Duration::from_hz(cfg.position_hz));
+        self.hud.set_period(Duration::from_hz(cfg.hud_hz));
+        self.gps_raw.set_period(Duration::from_hz(cfg.gps_raw_hz));
+        self.param_stream
+            .set_period(Duration::from_hz(cfg.params_per_s));
 
         if self.heartbeat.ready(now) {
             let base = MAV_MODE_FLAG_CUSTOM_MODE_ENABLED
@@ -215,13 +208,13 @@ impl Telemetry {
             radio.send(uart, id::SYS_STATUS, w.as_slice());
         }
         if self.attitude.ready(now) && s.attitude_valid {
-            let w = attitude(now, s.roll, s.pitch, s.yaw, s.p, s.q, s.r);
+            let w = attitude(now.as_ms_u32(), s.roll, s.pitch, s.yaw, s.p, s.q, s.r);
             radio.send(uart, id::ATTITUDE, w.as_slice());
         }
         if self.position.ready(now) && s.gps_valid {
             let hdg = (s.course_deg + 360.0) % 360.0;
             let w = global_position_int(
-                now,
+                now.as_ms_u32(),
                 (s.lat_deg * 1e7) as i32,
                 (s.lon_deg * 1e7) as i32,
                 (s.gps_alt_m * 1000.0) as i32,
@@ -236,7 +229,7 @@ impl Telemetry {
                 s.airspeed_mps,
                 s.groundspeed_mps,
                 heading,
-                (c.out.throttle * 100.0) as u16,
+                (c.cmd.throttle * 100.0) as u16,
                 s.alt_m,
                 0.0,
             );
@@ -249,7 +242,7 @@ impl Telemetry {
                 GPS_FIX_TYPE_NO_FIX
             };
             let w = gps_raw_int(
-                now as u64 * 1000,
+                now.as_us(),
                 fix,
                 (s.lat_deg * 1e7) as i32,
                 (s.lon_deg * 1e7) as i32,

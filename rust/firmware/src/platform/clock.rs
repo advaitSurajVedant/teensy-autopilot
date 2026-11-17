@@ -1,7 +1,7 @@
 //! Time base: GPT2 counting microseconds (24 MHz / 24), extended to 64 bits.
-//! `now_ms()` wraps at u32::MAX like Arduino's millis(), which the autopilot's
-//! wrap-safe time helpers expect.
+//! [`now()`] is the autopilot's `Instant` (µs since boot, never wraps).
 
+use autopilot::core::Instant;
 use core::cell::RefCell;
 use cortex_m::interrupt::Mutex;
 use teensy4_bsp::hal::gpt::{ClockSource, Gpt, Mode};
@@ -45,8 +45,9 @@ pub fn now_us() -> u64 {
     })
 }
 
-pub fn now_ms() -> u32 {
-    (now_us() / 1000) as u32
+/// The current time as the autopilot's `Instant`.
+pub fn now() -> Instant {
+    Instant::from_us(now_us())
 }
 
 /// Busy-wait (only for short hardware delays, e.g. SD card init).

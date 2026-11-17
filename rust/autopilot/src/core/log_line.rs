@@ -1,7 +1,9 @@
-//! One CSV log line: `<stream>,<t_ms>,<field>,...\n`, identical to the C++ branch,
-//! so `tools/bench.py` works with both.
+//! One CSV log line: `<stream>,<t_us>,<field>,...\n` (time in µs since boot).
+//! `tools/bench.py` reads it (and the C++ branch's `t_ms` lines).
 
 use core::fmt::Write;
+
+use super::time::Instant;
 
 pub const LOG_LINE_CAPACITY: usize = 256;
 
@@ -16,10 +18,10 @@ impl LogLine {
         Self::default()
     }
 
-    /// Starts a data line: `stream,t_ms`.
-    pub fn start(stream: &str, t_ms: u32) -> Self {
+    /// Starts a data line: `stream,t_us`.
+    pub fn start(stream: &str, t: Instant) -> Self {
         let mut l = Self::new();
-        l.raw(stream).u(t_ms);
+        l.raw(stream).u64(t.as_us());
         l
     }
 
@@ -43,6 +45,9 @@ impl LogLine {
     }
 
     pub fn u(&mut self, v: u32) -> &mut Self {
+        self.fmt(format_args!(",{}", v))
+    }
+    pub fn u64(&mut self, v: u64) -> &mut Self {
         self.fmt(format_args!(",{}", v))
     }
     pub fn i(&mut self, v: i32) -> &mut Self {
@@ -100,7 +105,7 @@ mod tests {
 
     #[test]
     fn format_matches_cpp() {
-        let mut l = LogLine::start("baro", 1234);
+        let mut l = LogLine::start("baro", Instant::from_us(1234));
         l.f(101325.04, 1).u(7).s("ok");
         assert_eq!(l.finish(), "baro,1234,101325.0,7,ok\n");
     }

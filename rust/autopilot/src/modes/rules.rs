@@ -1,6 +1,6 @@
 //! THE FLIGHT LOGIC TABLES. Edit this file to change how the vehicle behaves.
 
-use super::{Conditions, ControllerKind as C, Event as E, FlightState as S, StateInfo, Transition};
+use super::{Conditions, ControlMode as C, Event as E, FlightState as S, StateInfo, Transition};
 
 // Guards: small named predicates so the table reads like a sentence.
 fn can_arm(c: &Conditions) -> bool {
@@ -15,13 +15,13 @@ fn attitude_ok(c: &Conditions) -> bool {
 
 #[rustfmt::skip]
 pub static STATES: &[StateInfo] = &[
-    //          state                 name                outputs              controller
-    StateInfo { state: S::Boot,      name: "boot",      outputs_armed: false, controller: C::None },
-    StateInfo { state: S::Preflight, name: "preflight", outputs_armed: false, controller: C::None },
-    StateInfo { state: S::Disarmed,  name: "disarmed",  outputs_armed: false, controller: C::None },
-    StateInfo { state: S::Manual,    name: "manual",    outputs_armed: true,  controller: C::Manual },
-    StateInfo { state: S::Stabilize, name: "stabilize", outputs_armed: true,  controller: C::Stabilize },
-    StateInfo { state: S::Failsafe,  name: "failsafe",  outputs_armed: true,  controller: C::Failsafe },
+    //          state                 name                armed         control mode
+    StateInfo { state: S::Boot,      name: "boot",      armed: false, control: C::Off },
+    StateInfo { state: S::Preflight, name: "preflight", armed: false, control: C::Off },
+    StateInfo { state: S::Disarmed,  name: "disarmed",  armed: false, control: C::Off },
+    StateInfo { state: S::Manual,    name: "manual",    armed: true,  control: C::Manual },
+    StateInfo { state: S::Stabilize, name: "stabilize", armed: true,  control: C::Stabilize },
+    StateInfo { state: S::Failsafe,  name: "failsafe",  armed: true,  control: C::Failsafe },
 ];
 
 const fn row(from: S, event: E, guard: Option<fn(&Conditions) -> bool>, to: S) -> Transition {

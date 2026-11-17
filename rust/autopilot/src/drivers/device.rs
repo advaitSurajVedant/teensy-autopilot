@@ -1,11 +1,12 @@
 //! What every driver has in common.
 
-use crate::core::{Health, LogLine};
+use crate::core::{Duration, Health, Instant, LogLine};
 use crate::messages::Sample;
 
-/// The object-safe part of a driver, used for health reports, schema lines and
-/// logging without knowing the driver's type. Each driver additionally has its own
-/// `begin(&mut self, bus, config, now)` and `poll(...)`, generic over its bus.
+/// What every driver has, whatever its bus: name, health, log lines. Used for
+/// health reports, schema lines and logging without knowing the driver's type.
+/// I2C drivers also implement [`super::i2c::I2cDriver`]; UART drivers have their
+/// own `begin(uart, now)` / `poll(uart, now)`.
 pub trait DeviceInfo {
     fn name(&self) -> &'static str;
     fn health(&self) -> &Health;
@@ -19,11 +20,11 @@ pub trait DeviceInfo {
         None
     }
     /// No sample for this long turns health from Ok to Stale.
-    fn stale_after_ms(&self) -> u32 {
-        500
+    fn stale_after(&self) -> Duration {
+        Duration::from_ms(500)
     }
-    fn update_health(&mut self, now: u32) {
-        let stale = self.stale_after_ms();
+    fn update_health(&mut self, now: Instant) {
+        let stale = self.stale_after();
         self.health_mut().update(now, stale);
     }
 }
@@ -39,12 +40,12 @@ pub struct Slot<T: Sample> {
 
 impl<T: Sample> Slot<T> {
     /// A valid sample: becomes `latest`, gets logged, health goes Ok.
-    pub fn publish(&mut self, sample: T, t_ms: u32, health: &mut Health) {
+    pub fn publish(&mut self, sample: T, t: Instant, health: &mut Health) {
         self.latest = sample;
         self.log_sample = sample;
         self.fresh = true;
         self.log_pending = true;
-        health.sample_ok(t_ms);
+        health.sample_ok(t);
     }
 
     /// A reading worth logging but not using (e.g. "no target in range").
@@ -80,8 +81,8 @@ impl<T: Sample> Slot<T> {
 /// Implements [`DeviceInfo`] for a driver with `health: Health` and `slot: Slot<T>` fields.
 #[macro_export]
 macro_rules! sensor_device_info {
-    ($ty:ty, $name:literal, $sample:ty, $stale_ms:expr) => {
-        impl $crate::drivers::DeviceInfo for $ty {
+    ($ty:ty, $name:literal, $sample:ty, $stale_ms:expr $(; $($gen:ident),+)?) => {
+        impl$(<$($gen),+>)? $crate::drivers::DeviceInfo for $ty {
             fn name(&self) -> &'static str {
                 $name
             }
@@ -100,15 +101,48 @@ macro_rules! sensor_device_info {
             fn take_log_line(&mut self) -> Option<$crate::core::LogLine> {
                 self.slot.take_log_line()
             }
-            fn stale_after_ms(&self) -> u32 {
-                $stale_ms
+            fn stale_after(&self) -> $crate::core::Duration {
+                $crate::core::Duration::from_ms($stale_ms)
             }
         }
     };
 }
 
+/// Traffic counters of a serial port (the `uart` log stream).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PortStats {
+    pub rx_bytes: u32,
+    pub tx_bytes: u32,
+    /// Bytes lost because a receive buffer was full.
+    pub rx_overruns: u32,
+    /// Framing / parity / noise errors.
+    pub rx_errors: u32,
+    /// Bytes not sent because the transmit buffer was full.
+    pub tx_dropped: u32,
+}
+
+impl PortStats {
+    pub const STREAM: &'static str = "uart";
+    pub const FIELDS: &'static str = "port,rx_bytes,tx_bytes,rx_overruns,rx_errors,tx_dropped";
+
+    pub fn log(&self, port: &str, t: crate::core::Instant) -> LogLine {
+        let mut l = LogLine::start(Self::STREAM, t);
+        l.s(port)
+            .u(self.rx_bytes)
+            .u(self.tx_bytes)
+            .u(self.rx_overruns)
+            .u(self.rx_errors)
+            .u(self.tx_dropped);
+        l
+    }
+}
+
 /// A UART as seen by the GPS and radio drivers.
 pub trait ByteStream {
+    /// Counters since start (ports that don't count return zeros).
+    fn stats(&self) -> PortStats {
+        PortStats::default()
+    }
     fn set_baud(&mut self, baud: u32);
     fn read_byte(&mut self) -> Option<u8>;
     /// Writes as much as fits; returns bytes accepted.

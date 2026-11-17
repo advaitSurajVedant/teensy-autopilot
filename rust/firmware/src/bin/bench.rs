@@ -26,7 +26,7 @@ mod bench;
 
 #[rtic::app(device = teensy4_bsp, peripherals = true, dispatchers = [KPP])]
 mod app {
-    use autopilot::core::{LogLine, LogOutput, Periodic};
+    use autopilot::core::{Duration, LogLine, LogOutput, Periodic};
     use autopilot::services::console::{self, Console, Context, FirmwareInfo, Outcome};
     use autopilot::services::health_report::HealthReporter;
     use firmware::platform::{clock, servo_pwm, uart, usb};
@@ -56,8 +56,8 @@ mod app {
         servo_pwm::install(servo_pwm::ServoPwm::new(b.servo_pins, b.pit, 50));
         b.led.set();
         let hw = Hw {
-            i2c: b.i2c,
-            xshut: b.xshut,
+            i2c: Some(b.i2c),
+            xshut: Some(b.xshut),
             gps,
             radio,
             sd: b.sd_pins,
@@ -103,16 +103,16 @@ mod app {
         let mut console = Console::new(info);
         let mut log = usb::UsbLog;
         let mut health = HealthReporter::default();
-        let mut health_timer = Periodic::new(1000);
+        let mut health_timer = Periodic::new(Duration::from_secs(1));
         let mut i2c_khz: i32 = 400;
 
         // Give the PC a moment to open the port, then introduce ourselves.
         Mono::delay(1500.millis()).await;
-        target.begin(hw, clock::now_ms(), &mut log);
+        target.begin(hw, clock::now(), &mut log);
         console.print_hello(&mut log);
 
         loop {
-            let now = clock::now_ms();
+            let now = clock::now();
             usb::on_interrupt(); // keep USB moving even between interrupts
 
             while let Some(b) = usb::read() {

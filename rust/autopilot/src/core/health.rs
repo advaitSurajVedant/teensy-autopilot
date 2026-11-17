@@ -5,7 +5,7 @@
 //!                      \--- repeated errors ---> Fault
 //! ```
 
-use super::time::elapsed;
+use super::time::{Duration, Instant};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum HealthState {
@@ -35,19 +35,19 @@ pub struct Health {
     ok_count: u32,
     error_count: u32,
     consecutive_errors: u32,
-    last_ok_ms: u32,
-    started_ms: u32,
+    last_ok: Instant,
+    started: Instant,
 }
 
 impl Health {
-    pub fn starting(&mut self, now: u32) {
+    pub fn starting(&mut self, now: Instant) {
         self.state = HealthState::Starting;
-        self.started_ms = now;
+        self.started = now;
     }
 
-    pub fn sample_ok(&mut self, now: u32) {
+    pub fn sample_ok(&mut self, now: Instant) {
         self.state = HealthState::Ok;
-        self.last_ok_ms = now;
+        self.last_ok = now;
         self.ok_count = self.ok_count.wrapping_add(1);
         self.consecutive_errors = 0;
     }
@@ -70,8 +70,8 @@ impl Health {
     }
 
     /// Called once per cycle by the device's owner.
-    pub fn update(&mut self, now: u32, stale_after_ms: u32) {
-        if self.state == HealthState::Ok && elapsed(now, self.last_ok_ms) > stale_after_ms {
+    pub fn update(&mut self, now: Instant, stale_after: Duration) {
+        if self.state == HealthState::Ok && now - self.last_ok > stale_after {
             self.state = HealthState::Stale;
         }
     }
@@ -88,10 +88,10 @@ impl Health {
     pub fn error_count(&self) -> u32 {
         self.error_count
     }
-    pub fn last_ok_ms(&self) -> u32 {
-        self.last_ok_ms
+    pub fn last_ok(&self) -> Instant {
+        self.last_ok
     }
-    pub fn started_ms(&self) -> u32 {
-        self.started_ms
+    pub fn started(&self) -> Instant {
+        self.started
     }
 }

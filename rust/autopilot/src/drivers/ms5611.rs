@@ -4,8 +4,8 @@
 
 use embedded_hal::i2c::I2c;
 
-use crate::core::{time_reached, Health};
-use crate::drivers::Slot;
+use crate::core::{Duration, Health, Instant};
+use crate::drivers::{I2cDevice, I2cDriver, Slot};
 use crate::messages::BaroSample;
 
 #[derive(Clone, Copy, Debug)]
@@ -33,8 +33,8 @@ const READ_ADC: u8 = 0x00;
 const READ_PROM: u8 = 0xA0;
 const CONVERT_D1: u8 = 0x40;
 const CONVERT_D2: u8 = 0x50;
-const RESET_WAIT_MS: u32 = 3;
-const RETRY_MS: u32 = 500;
+const RESET_WAIT: Duration = Duration::from_ms(3);
+const RETRY: Duration = Duration::from_ms(500);
 
 /// AN520 CRC-4 over the PROM, CRC nibble zeroed.
 pub fn prom_crc4(mut prom: [u16; 8]) -> u8 {
@@ -81,14 +81,15 @@ pub fn compensate(c: &[u16; 8], d1: u32, d2: u32) -> (f32, f32) {
     (pressure as f32, temp as f32 / 100.0)
 }
 
-/// Command offset and conversion wait for an oversampling ratio.
-pub fn osr_settings(osr: i32) -> Option<(u8, u32)> {
+/// Command offset and conversion time (datasheet max) for an oversampling ratio.
+pub fn osr_settings(osr: i32) -> Option<(u8, Duration)> {
+    let us = |v| Duration::from_us(v);
     match osr {
-        256 => Some((0, 1)),
-        512 => Some((2, 2)),
-        1024 => Some((4, 3)),
-        2048 => Some((6, 5)),
-        4096 => Some((8, 10)),
+        256 => Some((0, us(600))),
+        512 => Some((2, us(1170))),
+        1024 => Some((4, us(2280))),
+        2048 => Some((6, us(4540))),
+        4096 => Some((8, us(9040))),
         _ => None,
     }
 }
@@ -106,14 +107,14 @@ enum Step {
 pub struct Ms5611 {
     pub health: Health,
     pub slot: Slot<BaroSample>,
+    config: Ms5611Config,
     step: Step,
-    next_ms: u32,
+    next: Instant,
     prom: [u16; 8],
     d2: u32,
     pressure_count: i32,
     osr_offset: u8,
-    conversion_ms: u32,
-    address: u8,
+    conversion: Duration,
 }
 
 crate::sensor_device_info!(Ms5611, "baro", BaroSample, 200);
@@ -129,66 +130,59 @@ impl Ms5611 {
         Self {
             health: Health::default(),
             slot: Slot::default(),
+            config: Ms5611Config::default(),
             step: Step::Reset,
-            next_ms: 0,
+            next: Instant::ZERO,
             prom: [0; 8],
             d2: 0,
             pressure_count: 0,
             osr_offset: 8,
-            conversion_ms: 10,
-            address: 0x77,
+            conversion: Duration::from_us(9040),
         }
     }
 
-    pub fn begin(&mut self, config: &Ms5611Config, now: u32) {
-        let (offset, wait) = osr_settings(config.osr).unwrap_or((8, 10));
-        self.osr_offset = offset;
-        self.conversion_ms = wait;
-        self.address = config.address as u8;
-        self.health.starting(now);
-        self.step = Step::Reset;
-        self.next_ms = now;
+    /// Stores the config. `osr` applies at the next `begin()`.
+    pub fn configure(&mut self, config: &Ms5611Config) {
+        self.config = *config;
     }
 
-    fn wait(&mut self, now: u32, ms: u32) {
-        self.next_ms = now.wrapping_add(ms);
+    fn wait(&mut self, now: Instant, d: Duration) {
+        self.next = now + d;
     }
 
-    fn fail(&mut self, now: u32) {
+    fn fail(&mut self, now: Instant) {
         if self.health.error(5) {
             self.step = Step::Reset;
-            self.wait(now, RETRY_MS);
+            self.wait(now, RETRY);
         } else {
             self.step = Step::StartTemperature;
-            self.wait(now, 1);
+            self.wait(now, Duration::from_ms(1));
         }
     }
 
-    fn give_up(&mut self, now: u32) {
+    fn give_up(&mut self, now: Instant) {
         self.health.fault();
         self.step = Step::Reset;
-        self.wait(now, RETRY_MS);
+        self.wait(now, RETRY);
     }
 
     fn read_adc<B: I2c>(&self, bus: &mut B) -> Option<u32> {
         let mut raw = [0u8; 3];
-        bus.write_read(self.address, &[READ_ADC], &mut raw).ok()?;
+        bus.write_read(self.config.address as u8, &[READ_ADC], &mut raw)
+            .ok()?;
         let v = (raw[0] as u32) << 16 | (raw[1] as u32) << 8 | raw[2] as u32;
         (v != 0).then_some(v)
     }
 
-    pub fn poll<B: I2c>(&mut self, bus: &mut B, config: &Ms5611Config, now: u32) {
-        if !time_reached(now, self.next_ms) {
-            return;
-        }
-        let a = self.address;
+    fn step<B: I2c>(&mut self, bus: &mut B, now: Instant) {
+        let a = self.config.address as u8;
         match self.step {
             Step::Reset => {
                 if bus.write(a, &[RESET]).is_err() {
                     return self.give_up(now);
                 }
                 self.step = Step::ReadProm;
-                self.wait(now, RESET_WAIT_MS);
+                self.wait(now, RESET_WAIT);
             }
             Step::ReadProm => {
                 for i in 0..8 {
@@ -212,7 +206,7 @@ impl Ms5611 {
                     return self.fail(now);
                 }
                 self.step = Step::ReadTemperature;
-                self.wait(now, self.conversion_ms);
+                self.wait(now, self.conversion);
             }
             Step::ReadTemperature => match self.read_adc(bus) {
                 Some(v) => {
@@ -227,14 +221,14 @@ impl Ms5611 {
                     return self.fail(now);
                 }
                 self.step = Step::ReadPressure;
-                self.wait(now, self.conversion_ms);
+                self.wait(now, self.conversion);
             }
             Step::ReadPressure => match self.read_adc(bus) {
                 Some(d1) => {
                     let (pressure_pa, temp_c) = compensate(&self.prom, d1, self.d2);
                     self.slot.publish(
                         BaroSample {
-                            t_ms: now,
+                            t: now,
                             pressure_pa,
                             temp_c,
                         },
@@ -242,7 +236,7 @@ impl Ms5611 {
                         &mut self.health,
                     );
                     self.pressure_count += 1;
-                    self.step = if self.pressure_count >= config.temp_every {
+                    self.step = if self.pressure_count >= self.config.temp_every {
                         Step::StartTemperature
                     } else {
                         Step::StartPressure
@@ -251,5 +245,30 @@ impl Ms5611 {
                 None => self.fail(now),
             },
         }
+    }
+}
+
+impl I2cDevice for Ms5611 {
+    fn address(&self) -> u8 {
+        self.config.address as u8
+    }
+
+    fn begin(&mut self, now: Instant) {
+        let (offset, wait) = osr_settings(self.config.osr).unwrap_or((8, Duration::from_us(9040)));
+        self.osr_offset = offset;
+        self.conversion = wait;
+        self.health.starting(now);
+        self.step = Step::Reset;
+        self.next = now;
+    }
+}
+
+impl<B: I2c> I2cDriver<B> for Ms5611 {
+    fn poll(&mut self, bus: &mut B, now: Instant) -> Instant {
+        if now >= self.next {
+            self.next = now; // steps that don't wait run again right away
+            self.step(bus, now);
+        }
+        self.next
     }
 }

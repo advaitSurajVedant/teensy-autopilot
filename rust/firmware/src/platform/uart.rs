@@ -9,7 +9,7 @@
 
 use core::cell::RefCell;
 
-use autopilot::drivers::ByteStream;
+use autopilot::drivers::{ByteStream, PortStats};
 use cortex_m::interrupt::Mutex;
 use heapless::Deque;
 use teensy4_bsp::board::lpuart_baud;
@@ -27,8 +27,7 @@ pub struct Uart {
     ctrl: *mut u32,
     rx: Deque<u8, RX_SIZE>,
     tx: Deque<u8, TX_SIZE>,
-    pub rx_overruns: u32,
-    pub rx_errors: u32,
+    stats: PortStats,
 }
 
 // The raw CTRL pointer is only used while the owner holds the Uart (RTIC lock or interrupt).
@@ -47,8 +46,7 @@ impl Uart {
             ctrl: (base + CTRL_OFFSET) as *mut u32,
             rx: Deque::new(),
             tx: Deque::new(),
-            rx_overruns: 0,
-            rx_errors: 0,
+            stats: PortStats::default(),
         }
     }
 
@@ -64,7 +62,7 @@ impl Uart {
     pub fn on_interrupt(&mut self) {
         let status = self.port.status();
         if status.contains(Status::OVERRUN) {
-            self.rx_overruns += 1;
+            self.stats.rx_overruns += 1;
         }
         self.port.clear_status(Status::W1C);
         loop {
@@ -75,11 +73,12 @@ impl Uart {
             }
             if flags.intersects(ReadFlags::FRAME_ERROR | ReadFlags::PARITY_ERROR | ReadFlags::NOISY)
             {
-                self.rx_errors += 1;
+                self.stats.rx_errors += 1;
                 continue;
             }
+            self.stats.rx_bytes = self.stats.rx_bytes.wrapping_add(1);
             if self.rx.push_back(u8::from(data)).is_err() {
-                self.rx_overruns += 1; // software queue full: the task is not keeping up
+                self.stats.rx_overruns += 1; // software queue full: the task is not keeping up
             }
         }
         while self.port.status().contains(Status::TRANSMIT_EMPTY) {
@@ -122,16 +121,23 @@ pub fn on_interrupt(port: Port) {
     with(port, |u| u.on_interrupt());
 }
 
-/// Task-side handle to a UART (implements `ByteStream`).
+/// Task-side handle to a UART (implements `ByteStream`). It is the port's only
+/// owner on the task side; the interrupt fills/drains its queues.
 pub struct UartPort(Port);
 
 impl UartPort {
-    pub fn overruns(&self) -> u32 {
-        with(self.0, |u| u.rx_overruns).unwrap_or(0)
+    pub fn name(&self) -> &'static str {
+        match self.0 {
+            Port::Gps => "gps",
+            Port::Radio => "radio",
+        }
     }
 }
 
 impl ByteStream for UartPort {
+    fn stats(&self) -> PortStats {
+        with(self.0, |u| u.stats).unwrap_or_default()
+    }
     fn set_baud(&mut self, baud: u32) {
         with(self.0, |u| u.set_baud(baud));
     }
@@ -147,6 +153,10 @@ impl ByteStream for UartPort {
 }
 
 impl ByteStream for Uart {
+    fn stats(&self) -> PortStats {
+        self.stats
+    }
+
     fn set_baud(&mut self, baud: u32) {
         self.port.disable(|p| p.set_baud(&lpuart_baud(baud)));
         self.rx.clear();
@@ -160,10 +170,12 @@ impl ByteStream for Uart {
         let mut n = 0;
         for &b in data {
             if self.tx.push_back(b).is_err() {
+                self.stats.tx_dropped += (data.len() - n) as u32;
                 break;
             }
             n += 1;
         }
+        self.stats.tx_bytes = self.stats.tx_bytes.wrapping_add(n as u32);
         if n > 0 {
             self.set_tx_interrupt(true); // the interrupt drains the queue
         }

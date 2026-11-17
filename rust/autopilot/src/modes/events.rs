@@ -3,7 +3,36 @@
 //! the mode switch is sent every cycle. The arm switch must be *moved* to arm.
 
 use super::{Conditions, Event};
-use crate::messages::{RcSample, RC_CHANNELS};
+use crate::core::{Duration, Instant};
+use crate::estimation::SensorInputs;
+use crate::messages::{RcSample, VehicleState, RC_CHANNELS};
+
+/// What must be healthy before arming (sys.req_*).
+#[derive(Clone, Copy, Debug)]
+pub struct ArmingConfig {
+    pub require_airspeed: i32,
+    pub require_gps: i32,
+}
+impl Default for ArmingConfig {
+    fn default() -> Self {
+        Self {
+            require_airspeed: 1,
+            require_gps: 0,
+        }
+    }
+}
+crate::impl_params!(ArmingConfig {
+    require_airspeed: Int "sys.req_air" [0, 1] LIVE "airspeed needed to arm",
+    require_gps: Int "sys.req_gps" [0, 1] LIVE "GPS fix needed to arm",
+});
+
+/// IMU and baro always; airspeed and GPS if the config says so.
+pub fn sensors_ready(cfg: &ArmingConfig, input: &SensorInputs, state: &VehicleState) -> bool {
+    input.imu_ok
+        && input.baro_ok
+        && (cfg.require_airspeed == 0 || input.air_ok)
+        && (cfg.require_gps == 0 || state.gps_valid)
+}
 
 #[derive(Clone, Copy, Debug)]
 pub struct RcMapConfig {
@@ -47,28 +76,27 @@ pub struct EventDetector {
     rc_ok: bool,
     /// None = position unknown (must be seen low before it can arm)
     arm_switch_high: Option<bool>,
-    pending: Events,
 }
 
 impl EventDetector {
-    /// Queue an external request (console, ground station).
-    pub fn request(&mut self, e: Event) {
-        let _ = self.pending.push(e);
-    }
-
-    pub fn update(
+    /// This cycle's conditions and events. `rc` is the latest RC sample (None =
+    /// never received); `requests` come from the console or a ground station.
+    pub fn detect(
         &mut self,
         cfg: &RcMapConfig,
-        rc: &RcSample,
-        rc_age_ms: u32,
+        rc: Option<&RcSample>,
+        now: Instant,
         sensors_ready: bool,
         attitude_ok: bool,
+        requests: &[Event],
     ) -> (Conditions, Events) {
         let mut events = Events::new();
         let mut emit = |e| {
             let _ = events.push(e);
         };
-        let rc_ok = rc_age_ms <= cfg.timeout_ms as u32;
+        let rc_ok = rc.is_some_and(|r| now - r.t <= Duration::from_ms_param(cfg.timeout_ms));
+        let default_rc = RcSample::default();
+        let rc = rc.unwrap_or(&default_rc);
         let c = Conditions {
             sensors_ready,
             attitude_ok,
@@ -122,10 +150,9 @@ impl EventDetector {
                 Event::SelectManual
             });
         }
-        for e in self.pending.iter() {
+        for e in requests {
             emit(*e);
         }
-        self.pending.clear();
         (c, events)
     }
 }

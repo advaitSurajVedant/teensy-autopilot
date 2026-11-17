@@ -1,14 +1,14 @@
 //! VL53L1X time-of-flight rangefinder (ST's ULD driver via the `vl53l1x-uld`
-//! crate) with XSHUT on a GPIO. begin() holds XSHUT low, releases it, waits for
-//! boot and configures continuous ranging, all without blocking. Every finished
-//! measurement is logged; only valid ones (status 0) count as good samples.
+//! crate). The driver owns the XSHUT pin: begin() holds it low, releases it, waits
+//! for boot and configures continuous ranging, all without blocking. Every
+//! finished measurement is logged; only valid ones (status 0) count as good samples.
 
 use embedded_hal::digital::OutputPin;
 use embedded_hal::i2c::I2c;
 use vl53l1x_uld::{DistanceMode, IOVoltage, VL53L1X};
 
-use crate::core::{elapsed, time_reached, Health};
-use crate::drivers::Slot;
+use crate::core::{Duration, Health, Instant};
+use crate::drivers::{I2cDevice, I2cDriver, Slot};
 use crate::messages::RangeSample;
 
 #[derive(Clone, Copy, Debug)]
@@ -57,9 +57,12 @@ impl<B: I2c> embedded_hal_02::blocking::i2c::WriteRead for Eh02<'_, B> {
     }
 }
 
-const RESET_HOLD_MS: u32 = 10;
-const BOOT_TIMEOUT_MS: u32 = 100;
-const RETRY_MS: u32 = 1000;
+const RESET_HOLD: Duration = Duration::from_ms(10);
+const BOOT_TIMEOUT: Duration = Duration::from_ms(100);
+const BOOT_CHECK: Duration = Duration::from_ms(2);
+const RETRY: Duration = Duration::from_ms(1000);
+/// How often to ask "is a measurement ready?" while ranging.
+const DATA_CHECK: Duration = Duration::from_ms(5);
 const DEFAULT_ADDRESS: u8 = 0x29;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -69,52 +72,55 @@ enum Step {
     Ranging,
 }
 
-pub struct Vl53l1x {
+pub struct Vl53l1x<P> {
     pub health: Health,
     pub slot: Slot<RangeSample>,
+    config: Vl53l1xConfig,
+    xshut: P,
     step: Step,
-    next_ms: u32,
-    boot_started_ms: u32,
-    last_data_ms: u32,
+    next: Instant,
+    boot_started: Instant,
+    last_data: Instant,
     invalid: u32,
     address: u8,
 }
 
-crate::sensor_device_info!(Vl53l1x, "range", RangeSample, 500);
+crate::sensor_device_info!(Vl53l1x<P>, "range", RangeSample, 500; P);
 
-impl Default for Vl53l1x {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl Vl53l1x {
-    pub fn new() -> Self {
+impl<P: OutputPin> Vl53l1x<P> {
+    pub fn new(xshut: P) -> Self {
         Self {
             health: Health::default(),
             slot: Slot::default(),
+            config: Vl53l1xConfig::default(),
+            xshut,
             step: Step::HoldReset,
-            next_ms: 0,
-            boot_started_ms: 0,
-            last_data_ms: 0,
+            next: Instant::ZERO,
+            boot_started: Instant::ZERO,
+            last_data: Instant::ZERO,
             invalid: 0,
             address: DEFAULT_ADDRESS,
         }
+    }
+
+    /// Stores the config; applies at the next `begin()`.
+    pub fn configure(&mut self, config: &Vl53l1xConfig) {
+        self.config = *config;
     }
 
     pub fn invalid_readings(&self) -> u32 {
         self.invalid
     }
 
-    pub fn begin<P: OutputPin>(&mut self, xshut: &mut P, now: u32) {
-        self.health.starting(now);
-        let _ = xshut.set_low(); // hold in reset
+    fn hold_in_reset(&mut self, now: Instant) {
+        let _ = self.xshut.set_low();
         self.address = DEFAULT_ADDRESS;
         self.step = Step::HoldReset;
-        self.next_ms = now.wrapping_add(RESET_HOLD_MS);
+        self.next = now + RESET_HOLD;
     }
 
-    fn configure<B: I2c>(&mut self, bus: &mut B, c: &Vl53l1xConfig) -> bool {
+    fn setup<B: I2c>(&mut self, bus: &mut B) -> bool {
+        let c = self.config;
         let mut dev = VL53L1X::new(Eh02(bus), DEFAULT_ADDRESS);
         let mode = if c.distance_mode == 0 {
             DistanceMode::Short
@@ -139,35 +145,26 @@ impl Vl53l1x {
         dev.start_ranging().is_ok()
     }
 
-    pub fn poll<B: I2c, P: OutputPin>(
-        &mut self,
-        bus: &mut B,
-        xshut: &mut P,
-        config: &Vl53l1xConfig,
-        now: u32,
-    ) {
-        if !time_reached(now, self.next_ms) {
-            return;
-        }
+    fn step<B: I2c>(&mut self, bus: &mut B, now: Instant) {
         match self.step {
             Step::HoldReset => {
-                let _ = xshut.set_high(); // release reset
+                let _ = self.xshut.set_high(); // release reset
                 self.step = Step::Boot;
-                self.boot_started_ms = now;
+                self.boot_started = now;
             }
             Step::Boot => {
                 let booted = VL53L1X::new(Eh02(bus), DEFAULT_ADDRESS)
                     .is_booted()
                     .unwrap_or(false);
-                if booted && self.configure(bus, config) {
+                if booted && self.setup(bus) {
                     self.step = Step::Ranging;
-                    self.last_data_ms = now;
-                } else if !booted && elapsed(now, self.boot_started_ms) < BOOT_TIMEOUT_MS {
-                    self.next_ms = now.wrapping_add(2);
+                    self.last_data = now;
+                } else if !booted && now - self.boot_started < BOOT_TIMEOUT {
+                    self.next = now + BOOT_CHECK;
                 } else {
                     self.health.fault();
-                    self.begin(xshut, now);
-                    self.next_ms = now.wrapping_add(RETRY_MS);
+                    self.hold_in_reset(now);
+                    self.next = now + RETRY;
                 }
             }
             Step::Ranging => {
@@ -176,10 +173,10 @@ impl Vl53l1x {
                     Ok(true) => match dev.get_result() {
                         Ok(r) => {
                             let _ = dev.clear_interrupt();
-                            self.last_data_ms = now;
+                            self.last_data = now;
                             let status = r.status as u8;
                             let sample = RangeSample {
-                                t_ms: now,
+                                t: now,
                                 distance_mm: r.distance_mm,
                                 status,
                             };
@@ -199,11 +196,33 @@ impl Vl53l1x {
                         self.health.error(5);
                     }
                 }
-                if elapsed(now, self.last_data_ms) > config.timeout_ms as u32 {
+                self.next = now + DATA_CHECK;
+                if now - self.last_data > Duration::from_ms_param(self.config.timeout_ms) {
                     self.health.fault();
-                    self.begin(xshut, now);
+                    self.hold_in_reset(now);
                 }
             }
         }
+    }
+}
+
+impl<P: OutputPin> I2cDevice for Vl53l1x<P> {
+    fn address(&self) -> u8 {
+        self.config.address as u8
+    }
+
+    fn begin(&mut self, now: Instant) {
+        self.health.starting(now);
+        self.hold_in_reset(now);
+    }
+}
+
+impl<B: I2c, P: OutputPin> I2cDriver<B> for Vl53l1x<P> {
+    fn poll(&mut self, bus: &mut B, now: Instant) -> Instant {
+        if now >= self.next {
+            self.next = now;
+            self.step(bus, now);
+        }
+        self.next
     }
 }

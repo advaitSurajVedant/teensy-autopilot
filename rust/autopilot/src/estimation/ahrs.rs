@@ -1,32 +1,10 @@
-//! State estimation. V0 trusts the BNO085's own fusion for attitude, uses
-//! barometric altitude and the airspeed sensor directly, and corrects for how the
-//! board is mounted (est.mount_*).
+//! V0 estimator: trusts the BNO085's own fusion for attitude, uses barometric
+//! altitude and the airspeed sensor directly, and corrects for how the board is
+//! mounted (est.mount_*).
 
-use crate::messages::{
-    AirspeedSample, BaroSample, GpsSample, ImuSample, RangeSample, VehicleState,
-};
-
-/// Latest sensor data for one cycle; `*_ok` = device healthy, `baro_fresh` = new sample.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct SensorInputs {
-    pub imu: ImuSample,
-    pub imu_ok: bool,
-    pub baro: BaroSample,
-    pub baro_ok: bool,
-    pub baro_fresh: bool,
-    pub air: AirspeedSample,
-    pub air_ok: bool,
-    pub gps: GpsSample,
-    pub gps_ok: bool,
-    pub range: RangeSample,
-    pub range_ok: bool,
-}
-
-pub trait Estimator {
-    fn update(&mut self, input: &SensorInputs, now: u32, out: &mut VehicleState);
-    /// Called on arming: altitude 0 = here.
-    fn reset_altitude_reference(&mut self) {}
-}
+use super::{Estimator, SensorInputs};
+use crate::core::Instant;
+use crate::messages::VehicleState;
 
 #[derive(Clone, Copy, Debug)]
 pub struct AhrsEstimatorConfig {
@@ -99,17 +77,19 @@ pub fn pressure_altitude(pressure_pa: f32, reference_pa: f32) -> f32 {
 
 #[derive(Default)]
 pub struct AhrsEstimator {
-    pub config: AhrsEstimatorConfig,
+    state: VehicleState,
     reference_pa: f32,
 }
 
 impl Estimator for AhrsEstimator {
-    fn update(&mut self, i: &SensorInputs, now: u32, out: &mut VehicleState) {
+    type Config = AhrsEstimatorConfig;
+
+    fn update(&mut self, c: &AhrsEstimatorConfig, i: &SensorInputs, now: Instant) -> VehicleState {
         const DEG: f32 = core::f32::consts::PI / 180.0;
-        out.t_ms = now;
+        let out = &mut self.state;
+        out.t = now;
         out.attitude_valid = i.imu_ok;
         if i.imu_ok {
-            let c = &self.config;
             let mount = from_euler(
                 c.mount_roll_deg * DEG,
                 c.mount_pitch_deg * DEG,
@@ -156,8 +136,7 @@ impl Estimator for AhrsEstimator {
         if i.air_ok {
             out.airspeed_mps = i.air.airspeed_mps;
         }
-        out.gps_valid =
-            i.gps_ok && i.gps.fix > 0 && i.gps.satellites as i32 >= self.config.gps_min_sats;
+        out.gps_valid = i.gps_ok && i.gps.fix > 0 && i.gps.satellites as i32 >= c.gps_min_sats;
         if out.gps_valid {
             out.lat_deg = i.gps.lat_deg;
             out.lon_deg = i.gps.lon_deg;
@@ -165,10 +144,11 @@ impl Estimator for AhrsEstimator {
             out.groundspeed_mps = i.gps.speed_mps;
             out.course_deg = i.gps.course_deg;
         }
+        *out
     }
 
-    fn reset_altitude_reference(&mut self) {
-        self.reference_pa = 0.0;
+    fn on_arm(&mut self) {
+        self.reference_pa = 0.0; // altitude 0 = where we armed
     }
 }
 
@@ -188,7 +168,10 @@ mod tests {
     #[test]
     fn mounting_rotation_is_removed() {
         let mut est = AhrsEstimator::default();
-        est.config.mount_yaw_deg = 90.0;
+        let cfg = AhrsEstimatorConfig {
+            mount_yaw_deg: 90.0,
+            ..Default::default()
+        };
         let h = libm::sqrtf(0.5);
         let mut i = SensorInputs {
             imu_ok: true,
@@ -196,8 +179,7 @@ mod tests {
         };
         i.imu.qw = h;
         i.imu.qz = h;
-        let mut s = VehicleState::default();
-        est.update(&i, 0, &mut s);
+        let s = est.update(&cfg, &i, Instant::ZERO);
         assert!(s.yaw.abs() < 1e-5);
     }
 }

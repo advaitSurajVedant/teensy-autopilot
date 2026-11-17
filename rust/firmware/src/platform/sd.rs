@@ -10,7 +10,7 @@ use core::convert::Infallible;
 use core::fmt::Write as _;
 
 use autopilot::core::params::Params;
-use autopilot::core::{LogLine, LogOutput, SetResult};
+use autopilot::core::{Duration, Instant, LogLine, LogOutput, SetResult};
 use embedded_hal::delay::DelayNs;
 use embedded_hal::spi::{ErrorType, Operation, SpiDevice};
 use embedded_sdmmc::{
@@ -136,7 +136,7 @@ type Card = SdCard<BitBangSpi, Delay>;
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct SdStats {
-    pub t_ms: u32,
+    pub t: Instant,
     pub ok: bool,
     pub bytes: u32,
     pub kbps: f32,
@@ -148,7 +148,7 @@ impl SdStats {
     pub const STREAM: &'static str = "sd";
     pub const FIELDS: &'static str = "ok,bytes,kbps,max_write_us,errors,dropped";
     pub fn log(&self) -> LogLine {
-        let mut l = LogLine::start(Self::STREAM, self.t_ms);
+        let mut l = LogLine::start(Self::STREAM, self.t);
         l.b(self.ok)
             .u(self.bytes)
             .f(self.kbps, 1)
@@ -174,8 +174,8 @@ pub struct SdLogger {
     interval_bytes: u32,
     errors: u32,
     max_write_us: u32,
-    last_flush_ms: u32,
-    last_stats_ms: u32,
+    last_flush: Instant,
+    last_stats: Instant,
 }
 
 impl SdLogger {
@@ -193,8 +193,8 @@ impl SdLogger {
             interval_bytes: 0,
             errors: 0,
             max_write_us: 0,
-            last_flush_ms: 0,
-            last_stats_ms: 0,
+            last_flush: Instant::ZERO,
+            last_stats: Instant::ZERO,
         }
     }
 
@@ -266,7 +266,7 @@ impl SdLogger {
         if !self.ok {
             self.errors += 1;
         }
-        self.last_flush_ms = clock::now_ms();
+        self.last_flush = clock::now();
         self.ok
     }
 
@@ -301,11 +301,11 @@ impl SdLogger {
         self.ok
     }
 
-    pub fn flush_if_due(&mut self, now: u32, flush_ms: u32) {
-        if !self.ok || now.wrapping_sub(self.last_flush_ms) < flush_ms {
+    pub fn flush_if_due(&mut self, now: Instant, every: Duration) {
+        if !self.ok || now - self.last_flush < every {
             return;
         }
-        self.last_flush_ms = now;
+        self.last_flush = now;
         self.write_pending();
         if let Some(f) = self.file {
             let start = clock::now_us();
@@ -317,14 +317,14 @@ impl SdLogger {
         }
     }
 
-    pub fn take_stats(&mut self, now: u32) -> SdStats {
-        let dt = now.wrapping_sub(self.last_stats_ms);
+    pub fn take_stats(&mut self, now: Instant) -> SdStats {
+        let dt_ms = (now - self.last_stats).as_us() as f32 / 1000.0;
         let s = SdStats {
-            t_ms: now,
+            t: now,
             ok: self.ok,
             bytes: self.bytes,
-            kbps: if dt > 0 {
-                self.interval_bytes as f32 / dt as f32
+            kbps: if dt_ms > 0.0 {
+                self.interval_bytes as f32 / dt_ms // bytes per ms = kB/s
             } else {
                 0.0
             },
@@ -334,7 +334,7 @@ impl SdLogger {
         };
         self.interval_bytes = 0;
         self.max_write_us = 0;
-        self.last_stats_ms = now;
+        self.last_stats = now;
         s
     }
 

@@ -8,7 +8,7 @@
 
 pub mod mavlink;
 
-use crate::core::{elapsed, Health};
+use crate::core::{Duration, Health, Instant};
 use crate::drivers::{ByteStream, Slot};
 use crate::messages::{RadioStats, RcSample, RC_CHANNELS};
 use mavlink::{Frame, Parser, MAX_FRAME};
@@ -35,7 +35,7 @@ crate::impl_params!(RadioConfig {
     system_id: Int "radio.sysid" [1, 254] REBOOT "our MAVLink system id",
 });
 
-const GCS_TIMEOUT_MS: u32 = 3000;
+const GCS_TIMEOUT: Duration = Duration::from_ms(3000);
 
 fn plausible_stick(us: u16) -> bool {
     (800..=2200).contains(&us)
@@ -52,10 +52,9 @@ pub struct Radio {
     tx_drops: u32,
     rssi: u8,
     remrssi: u8,
-    gcs_seen_ms: Option<u32>,
-    last_rc_ms: Option<u32>,
-    system_id: u8,
-    component_id: u8,
+    gcs_seen: Option<Instant>,
+    last_rc: Option<Instant>,
+    config: RadioConfig,
 }
 
 crate::sensor_device_info!(Radio, "radio", RcSample, 1500);
@@ -65,27 +64,28 @@ impl Radio {
         Self {
             rssi: 255,
             remrssi: 255,
-            system_id: 1,
-            component_id: 1,
             ..Default::default()
         }
     }
 
-    pub fn begin<U: ByteStream>(&mut self, uart: &mut U, config: &RadioConfig, now: u32) {
+    /// Stores the config; applies at the next `begin()`.
+    pub fn configure(&mut self, config: &RadioConfig) {
+        self.config = *config;
+    }
+
+    pub fn begin<U: ByteStream>(&mut self, uart: &mut U, now: Instant) {
         self.health.starting(now);
-        self.system_id = config.system_id as u8;
-        self.component_id = config.component_id as u8;
-        uart.set_baud(config.baud as u32);
+        uart.set_baud(self.config.baud as u32);
     }
 
     pub fn system_id(&self) -> u8 {
-        self.system_id
+        self.config.system_id as u8
     }
     pub fn component_id(&self) -> u8 {
-        self.component_id
+        self.config.component_id as u8
     }
-    pub fn last_rc_ms(&self) -> Option<u32> {
-        self.last_rc_ms
+    pub fn last_rc(&self) -> Option<Instant> {
+        self.last_rc
     }
 
     /// Reads what's waiting and returns the next decoded frame, if any.
@@ -93,11 +93,10 @@ impl Radio {
     pub fn poll<U: ByteStream>(
         &mut self,
         uart: &mut U,
-        config: &RadioConfig,
-        now: u32,
+        now: Instant,
         budget: &mut i32,
     ) -> Option<Frame> {
-        while *budget < config.max_bytes_per_poll {
+        while *budget < self.config.max_bytes_per_poll {
             let c = uart.read_byte()?;
             *budget += 1;
             if let Some(frame) = self.parser.feed(c) {
@@ -109,12 +108,12 @@ impl Radio {
     }
 
     /// Updates RC/link state from one frame (public for tests).
-    pub fn handle(&mut self, f: &Frame, now: u32) {
+    pub fn handle(&mut self, f: &Frame, now: Instant) {
         self.rx_msgs += 1;
         match f.msgid {
             mavlink::id::HEARTBEAT => {
                 if mavlink::decode_heartbeat_type(&f.payload) == mavlink::MAV_TYPE_GCS {
-                    self.gcs_seen_ms = Some(now);
+                    self.gcs_seen = Some(now);
                 }
             }
             mavlink::id::RC_CHANNELS_OVERRIDE => {
@@ -133,9 +132,9 @@ impl Radio {
                         previous[i]
                     };
                 }
-                self.last_rc_ms = Some(now);
+                self.last_rc = Some(now);
                 self.slot
-                    .publish(RcSample { t_ms: now, ch }, now, &mut self.health);
+                    .publish(RcSample { t: now, ch }, now, &mut self.health);
             }
             mavlink::id::RADIO_STATUS => {
                 let (rssi, remrssi) = mavlink::decode_radio_status(&f.payload);
@@ -151,8 +150,8 @@ impl Radio {
         let mut frame = [0u8; MAX_FRAME];
         let n = mavlink::encode(
             self.seq,
-            self.system_id,
-            self.component_id,
+            self.config.system_id as u8,
+            self.config.component_id as u8,
             msgid,
             payload,
             &mut frame,
@@ -167,18 +166,16 @@ impl Radio {
         true
     }
 
-    pub fn stats(&self, now: u32) -> RadioStats {
+    pub fn stats(&self, now: Instant) -> RadioStats {
         RadioStats {
-            t_ms: now,
+            t: now,
             rx_msgs: self.rx_msgs,
             rx_drops: self.parser.crc_errors,
             tx_msgs: self.tx_msgs,
             tx_drops: self.tx_drops,
             rssi: self.rssi,
             remrssi: self.remrssi,
-            gcs_seen: self
-                .gcs_seen_ms
-                .is_some_and(|t| elapsed(now, t) < GCS_TIMEOUT_MS),
+            gcs_seen: self.gcs_seen.is_some_and(|t| now - t < GCS_TIMEOUT),
         }
     }
 }

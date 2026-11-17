@@ -30,7 +30,7 @@ def auto_plots(schemas, streams=None, max_fields=4):
     for name, fields in schemas.items():
         if name == "health" or (streams and name not in streams):
             continue
-        out.append((name, name, fields[1:1 + max_fields]))  # skip t_ms
+        out.append((name, name, fields[1:1 + max_fields]))  # skip the time column
     return out
 
 
@@ -105,6 +105,11 @@ class LiveView:
             if not names or len(names) != len(parts) - 1:
                 continue
             row = dict(zip(names, parts[1:]))
+            if "t_us" in row:
+                try:
+                    row["t_ms"] = float(row.pop("t_us")) / 1000.0
+                except ValueError:
+                    continue
             if parts[0] == "health":
                 self.health[row["device"]] = f"{row['state']} {float(row['rate_hz']):.0f} Hz"
                 continue

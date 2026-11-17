@@ -2,20 +2,24 @@
 //! (mirrors the C++ test_logic.cpp).
 mod common;
 
-use autopilot::algorithms::estimator::SensorInputs;
+use autopilot::app::{Autopilot, AutopilotConfig, Inputs};
+use autopilot::control::{Actuator, Actuators, Control, ControlMode, CHANNELS};
 use autopilot::core::params::{self, Params, RESTART};
-use autopilot::core::{Health, LogOutput};
+use autopilot::core::{Duration, Health, Instant, LogOutput};
 use autopilot::drivers::radio::{mavlink, Radio, RadioConfig};
-use autopilot::flight_core::{FlightConfig, FlightCore, Output};
-use autopilot::messages::{BaroSample, RcSample};
+use autopilot::estimation::SensorInputs;
+use autopilot::messages::{AxisCommand, BaroSample, PilotInput, RcSample, VehicleState};
+use autopilot::modes::{
+    rules, Conditions, Event, EventDetector, FlightState, RcMapConfig, StateMachine, Transition,
+};
 use autopilot::services::console::{Console, Context, FirmwareInfo, Outcome};
 use autopilot::services::health_report::HealthReporter;
 use autopilot::services::telemetry::{Telemetry, TelemetryConfig};
-use autopilot::state_machine::{
-    flight_rules, Conditions, Event, EventDetector, FlightState, RcMapConfig, StateMachine,
-    Transition,
-};
 use common::*;
+
+fn ms(v: u64) -> Instant {
+    Instant::from_ms(v)
+}
 
 fn ready() -> Conditions {
     Conditions {
@@ -34,7 +38,8 @@ fn state_machine_normal_sequence() {
     assert!(m.dispatch(Event::SensorsReady, &c));
     assert_eq!(m.state(), FlightState::Disarmed);
     assert!(m.dispatch(Event::ArmRequest, &c));
-    assert!(m.info().outputs_armed);
+    assert!(m.info().armed);
+    assert_eq!(m.info().control, ControlMode::Manual);
     assert!(m.dispatch(Event::SelectStabilize, &c));
     assert!(!m.dispatch(Event::SelectStabilize, &c));
     assert!(m.dispatch(Event::RcLost, &c));
@@ -65,7 +70,7 @@ fn state_machine_guards() {
         ..c
     };
     assert!(!m.dispatch(Event::DisarmRequest, &thr_high));
-    assert!(flight_rules::TRANSITIONS.len() > 10);
+    assert!(rules::TRANSITIONS.len() > 10);
 }
 
 #[test]
@@ -98,87 +103,183 @@ fn arm_switch_must_be_toggled() {
     let mut rc = RcSample::default();
     rc.ch[2] = 1000;
     rc.ch[4] = 2000; // switch already up
-    let (_, e) = d.update(&cfg, &rc, 0, true, true);
+    let (_, e) = d.detect(&cfg, Some(&rc), ms(0), true, true, &[]);
     assert!(e.contains(&Event::BootDone) && !e.contains(&Event::ArmRequest));
-    let (_, e) = d.update(&cfg, &rc, 0, true, true);
+    let (_, e) = d.detect(&cfg, Some(&rc), ms(0), true, true, &[]);
     assert!(!e.contains(&Event::ArmRequest));
     rc.ch[4] = 1000;
-    d.update(&cfg, &rc, 0, true, true);
+    d.detect(&cfg, Some(&rc), ms(0), true, true, &[]);
     rc.ch[4] = 2000;
-    let (_, e) = d.update(&cfg, &rc, 0, true, true);
+    let (_, e) = d.detect(&cfg, Some(&rc), ms(0), true, true, &[]);
     assert!(e.contains(&Event::ArmRequest));
-    let (c, e) = d.update(&cfg, &rc, 600, true, true);
+    // RC older than rc.timeout_ms (500)
+    let (c, e) = d.detect(&cfg, Some(&rc), ms(600), true, true, &[]);
     assert!(e.contains(&Event::RcLost) && !c.rc_ok);
+    // requests from the console come through as events
+    let (_, e) = d.detect(&cfg, None, ms(700), true, true, &[Event::DisarmRequest]);
+    assert!(e.contains(&Event::DisarmRequest));
 }
 
-#[test]
-fn flight_core_arms_flies_and_failsafes() {
-    let cfg = FlightConfig::default();
-    let mut core = FlightCore::new();
-    let input = SensorInputs {
+fn healthy_sensors() -> SensorInputs {
+    SensorInputs {
         imu_ok: true,
         baro_ok: true,
         air_ok: true,
         baro_fresh: true,
         baro: BaroSample {
-            t_ms: 0,
+            t: Instant::ZERO,
             pressure_pa: 101_325.0,
             temp_c: 20.0,
+        },
+        ..Default::default()
+    }
+}
+
+#[test]
+fn autopilot_arms_flies_and_failsafes() {
+    let cfg = AutopilotConfig::default();
+    let mut ap = Autopilot::new();
+    let mut input = Inputs {
+        sensors: healthy_sensors(),
+        ..Default::default()
+    };
+    let mut rc = RcSample::default();
+    rc.ch[2] = 1000;
+    rc.ch[4] = 1000;
+    let mut t = 0;
+    let step = |ap: &mut Autopilot, input: &mut Inputs, rc: RcSample, rc_t: u64, now: u64| {
+        input.rc = Some(RcSample { t: ms(rc_t), ..rc });
+        ap.step(&cfg, input, ms(now))
+    };
+    let mut out = Default::default();
+    for _ in 0..3 {
+        t += 10;
+        out = step(&mut ap, &mut input, rc, t, t);
+    }
+    assert_eq!(ap.mode(), FlightState::Disarmed);
+    assert_eq!((out.pulses[2], out.pulses[0]), (1000, 1500));
+    rc.ch[4] = 2000;
+    t += 10;
+    step(&mut ap, &mut input, rc, t, t);
+    assert_eq!(ap.mode(), FlightState::Manual);
+    rc.ch[2] = 1500;
+    rc.ch[0] = 2000;
+    t += 10;
+    let out = step(&mut ap, &mut input, rc, t, t);
+    assert_eq!((out.pulses[2], out.pulses[0]), (1500, 2000));
+    assert_eq!(out.status.cmd.roll, 1.0); // the layered control reports its axis demand
+    let rc_t = t;
+    t += 1000; // no new RC for 1 s
+    let out = step(&mut ap, &mut input, rc, rc_t, t);
+    assert_eq!(ap.mode(), FlightState::Failsafe);
+    assert_eq!((out.pulses[2], out.pulses[0]), (1000, 1500));
+    assert!(out.changes.iter().any(|c| c.to == FlightState::Failsafe));
+}
+
+#[test]
+fn autopilot_refuses_arm_without_airspeed() {
+    let cfg = AutopilotConfig::default();
+    let mut ap = Autopilot::new();
+    let mut input = Inputs {
+        sensors: SensorInputs {
+            air_ok: false,
+            ..healthy_sensors()
         },
         ..Default::default()
     };
     let mut rc = RcSample::default();
     rc.ch[2] = 1000;
     rc.ch[4] = 1000;
-    let mut out = Output::default();
-    let mut t = 0;
-    for _ in 0..3 {
-        t += 10;
-        core.step(&cfg, &input, &rc, 0, t, &mut out);
-    }
-    assert_eq!(core.state(), FlightState::Disarmed);
-    assert_eq!((out.pulses[2], out.pulses[0]), (1000, 1500));
+    input.rc = Some(RcSample { t: ms(10), ..rc });
+    ap.step(&cfg, &input, ms(10));
     rc.ch[4] = 2000;
-    t += 10;
-    core.step(&cfg, &input, &rc, 0, t, &mut out);
-    assert_eq!(core.state(), FlightState::Manual);
-    rc.ch[2] = 1500;
-    rc.ch[0] = 2000;
-    t += 10;
-    core.step(&cfg, &input, &rc, 0, t, &mut out);
-    assert_eq!((out.pulses[2], out.pulses[0]), (1500, 2000));
-    t += 10;
-    core.step(&cfg, &input, &rc, 1000, t, &mut out);
-    assert_eq!(core.state(), FlightState::Failsafe);
-    assert_eq!((out.pulses[2], out.pulses[0]), (1000, 1500));
-    assert!(out.changes.iter().any(|c| c.to == FlightState::Failsafe));
+    input.rc = Some(RcSample { t: ms(20), ..rc });
+    ap.step(&cfg, &input, ms(20));
+    assert_eq!(ap.mode(), FlightState::Preflight);
+}
+
+/// A made-up single-layer control (no separate mixer), to show that anything
+/// implementing `Control` plugs into the same place.
+#[derive(Default)]
+struct DirectControl;
+
+#[derive(Clone, Copy, Debug, Default)]
+struct DirectConfig {
+    gain: f32,
+}
+autopilot::impl_params!(DirectConfig { gain: Float "dir.gain" [0, 10] LIVE "gain" });
+
+impl Control for DirectControl {
+    type Config = DirectConfig;
+    fn update(
+        &mut self,
+        cfg: &DirectConfig,
+        mode: ControlMode,
+        state: &VehicleState,
+        pilot: &PilotInput,
+        _dt: Duration,
+    ) -> Actuators {
+        let mut a = [Actuator::Off; CHANNELS];
+        if mode != ControlMode::Off {
+            a[0] = Actuator::Centered(pilot.roll - cfg.gain * state.roll);
+            a[1] = Actuator::Range(pilot.throttle);
+        }
+        a
+    }
 }
 
 #[test]
-fn flight_core_refuses_arm_without_airspeed() {
-    let cfg = FlightConfig::default();
-    let mut core = FlightCore::new();
-    let input = SensorInputs {
-        imu_ok: true,
-        baro_ok: true,
+fn control_is_one_interface_layered_or_not() {
+    let pilot = PilotInput {
+        roll: 0.5,
+        throttle: 0.3,
+        valid: true,
         ..Default::default()
     };
-    let mut rc = RcSample::default();
-    rc.ch[2] = 1000;
-    rc.ch[4] = 1000;
-    let mut out = Output::default();
-    core.step(&cfg, &input, &rc, 0, 10, &mut out);
-    rc.ch[4] = 2000;
-    core.step(&cfg, &input, &rc, 0, 20, &mut out);
-    assert_eq!(core.state(), FlightState::Preflight);
+    let state = VehicleState::default();
+    let dt = Duration::from_ms(10);
+
+    // Two layers: law + mixer.
+    let mut layered = autopilot::app::FlightControl::default();
+    let cfg = Default::default();
+    let a = layered.update(&cfg, ControlMode::Manual, &state, &pilot, dt);
+    assert_eq!(
+        (a[0], a[2]),
+        (Actuator::Centered(0.5), Actuator::Range(0.3))
+    );
+    assert_eq!(
+        layered.axis_command(),
+        Some(AxisCommand {
+            roll: 0.5,
+            throttle: 0.3,
+            ..Default::default()
+        })
+    );
+
+    // One combined algorithm.
+    let mut direct = DirectControl;
+    let a = direct.update(
+        &DirectConfig { gain: 1.0 },
+        ControlMode::Manual,
+        &state,
+        &pilot,
+        dt,
+    );
+    assert_eq!(
+        (a[0], a[1]),
+        (Actuator::Centered(0.5), Actuator::Range(0.3))
+    );
+    assert_eq!(direct.axis_command(), None);
 }
 
 #[test]
-fn all_flight_parameters_have_unique_short_names() {
-    let cfg = FlightConfig::default();
+fn all_autopilot_parameters_have_unique_short_names() {
+    let cfg = AutopilotConfig::default();
     params::validate(&cfg).unwrap();
     assert!(cfg.count() > 90);
     assert_eq!(cfg.get(cfg.index_of("out3.disarm").unwrap()), 1000.0);
+    assert_eq!(cfg.get(cfg.index_of("out3.func").unwrap()), 3.0);
+    assert_eq!(cfg.get(cfg.index_of("stab.roll_kp").unwrap()), 0.8);
 }
 
 #[test]
@@ -211,24 +312,24 @@ fn console_set_is_recorded() {
     }
     let line = line.unwrap();
     assert!(matches!(
-        console.execute(&line, 500, &mut ctx, &mut log),
+        console.execute(&line, Instant::from_us(500), &mut ctx, &mut log),
         Outcome::Done
     ));
     assert!(log.contains("#cmd,500,set baro.osr 1024"));
     assert!(log.contains("#param_set,500,baro.osr,1024"));
     assert!(log.contains("restart"));
-    console.execute("set baro.osr 3", 600, &mut ctx, &mut log);
+    console.execute("set baro.osr 3", Instant::from_us(600), &mut ctx, &mut log);
     assert!(log.contains("#error,set baro.osr: out of range"));
     assert!(matches!(
-        console.execute("restart baro", 700, &mut ctx, &mut log),
+        console.execute("restart baro", Instant::from_us(700), &mut ctx, &mut log),
         Outcome::Restart("baro")
     ));
     assert!(matches!(
-        console.execute("frob 1", 800, &mut ctx, &mut log),
+        console.execute("frob 1", Instant::from_us(800), &mut ctx, &mut log),
         Outcome::Command(_)
     ));
-    console.execute("schema", 900, &mut ctx, &mut log);
-    assert!(log.contains("#schema,baro,t_ms,pressure_pa,temp_c"));
+    console.execute("schema", Instant::from_us(900), &mut ctx, &mut log);
+    assert!(log.contains("#schema,baro,t_us,pressure_pa,temp_c"));
     drop(ctx);
     assert_eq!(p.osr, 1024);
 }
@@ -237,8 +338,9 @@ fn console_set_is_recorded() {
 fn telemetry_param_set_over_mavlink() {
     let mut uart = FakeUart::new();
     let mut radio = Radio::new();
-    radio.begin(&mut uart, &RadioConfig::default(), 0);
-    let mut cfg = FlightConfig::default();
+    radio.configure(&RadioConfig::default());
+    radio.begin(&mut uart, ms(0));
+    let mut cfg = AutopilotConfig::default();
     let mut tel = Telemetry::default();
     let w = mavlink::param_set(1, 1, "stab.roll_kp", 1.5, mavlink::MAV_PARAM_TYPE_REAL32);
     let mut frame = [0u8; mavlink::MAX_FRAME];
@@ -252,10 +354,10 @@ fn telemetry_param_set_over_mavlink() {
     );
     uart.feed(&frame[..n]);
     let mut budget = 0;
-    while let Some(f) = radio.poll(&mut uart, &RadioConfig::default(), 0, &mut budget) {
+    while let Some(f) = radio.poll(&mut uart, ms(0), &mut budget) {
         tel.on_frame(&f, &mut radio, &mut uart, &mut cfg);
     }
-    assert_eq!(cfg.stabilize.roll_kp, 1.5);
+    assert_eq!(cfg.control.law.roll_kp, 1.5);
     let mut p = mavlink::Parser::default();
     let reply = uart
         .tx
@@ -268,7 +370,7 @@ fn telemetry_param_set_over_mavlink() {
     // and telemetry goes out
     uart.tx.clear();
     tel.tick(
-        0,
+        ms(0),
         &TelemetryConfig::default(),
         &mut radio,
         &mut uart,
@@ -290,11 +392,15 @@ fn health_report_rate() {
     let mut h = Health::default();
     let mut rep = HealthReporter::default();
     let mut log = CaptureLog::default();
-    rep.report(&[("baro", h)], 1000, &mut log);
+    rep.report(&[("baro", h)], ms(1000), &mut log);
     for t in (1001..=2000).step_by(10) {
-        h.sample_ok(t);
+        h.sample_ok(ms(t));
     }
-    rep.report(&[("baro", h)], 2000, &mut log);
-    assert!(log.contains("health,2000,baro,ok,100,0,100.0"), "{}", log.0);
+    rep.report(&[("baro", h)], ms(2000), &mut log);
+    assert!(
+        log.contains("health,2000000,baro,ok,100,0,100.0"),
+        "{}",
+        log.0
+    );
     log.write_str("");
 }

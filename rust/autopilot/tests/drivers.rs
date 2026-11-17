@@ -1,14 +1,18 @@
 //! Driver protocol tests with fake buses (mirrors the C++ test_drivers.cpp).
 mod common;
 
-use autopilot::core::HealthState;
+use autopilot::core::{HealthState, Instant};
 use autopilot::drivers::bno085::{shtp, Bno085, Bno085Config};
 use autopilot::drivers::gps::{nmea, Gps, GpsConfig};
 use autopilot::drivers::ms4525do::{self, Ms4525Config, Ms4525do};
 use autopilot::drivers::ms5611::{self, Ms5611, Ms5611Config};
 use autopilot::drivers::radio::{mavlink, Radio, RadioConfig};
-use autopilot::drivers::DeviceInfo;
+use autopilot::drivers::{DeviceInfo, I2cDevice, I2cDriver};
 use common::*;
+
+fn ms(v: u64) -> Instant {
+    Instant::from_ms(v)
+}
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -77,10 +81,11 @@ fn ms5611_driver_samples_and_recovers_after_unplug() {
     let mut bus = FakeI2c::new(move |a, w, r| c2.borrow_mut().handle(a, w, r));
     let cfg = Ms5611Config::default();
     let mut baro = Ms5611::new();
-    baro.begin(&cfg, 0);
+    baro.configure(&cfg);
+    baro.begin(ms(0));
     let mut samples = 0;
     for t in 0..1000 {
-        baro.poll(&mut bus, &cfg, t);
+        baro.poll(&mut bus, ms(t));
         if baro.slot.take().is_some() {
             samples += 1;
         }
@@ -89,15 +94,15 @@ fn ms5611_driver_samples_and_recovers_after_unplug() {
     assert!((baro.slot.latest().pressure_pa - 100_009.0).abs() < 0.5);
     chip.borrow_mut().alive = false;
     for t in 1000..1500 {
-        baro.poll(&mut bus, &cfg, t);
+        baro.poll(&mut bus, ms(t));
     }
-    baro.update_health(1500);
+    baro.update_health(ms(1500));
     assert!(!baro.health().ok());
     chip.borrow_mut().alive = true;
     for t in 1500..3000 {
-        baro.poll(&mut bus, &cfg, t);
+        baro.poll(&mut bus, ms(t));
     }
-    baro.update_health(3000);
+    baro.update_health(ms(3000));
     assert!(baro.health().ok());
 }
 
@@ -109,9 +114,10 @@ fn ms5611_rejects_bad_crc() {
     let mut bus = FakeI2c::new(move |a, w, r| c2.borrow_mut().handle(a, w, r));
     let cfg = Ms5611Config::default();
     let mut baro = Ms5611::new();
-    baro.begin(&cfg, 0);
+    baro.configure(&cfg);
+    baro.begin(ms(0));
     for t in 0..2000 {
-        baro.poll(&mut bus, &cfg, t);
+        baro.poll(&mut bus, ms(t));
     }
     assert!(baro.slot.take().is_none());
     assert_eq!(baro.health().state(), HealthState::Fault);
@@ -160,15 +166,16 @@ fn ms4525_zeroes_at_startup() {
         ..Default::default()
     };
     let mut air = Ms4525do::new();
-    air.begin(&cfg, 0);
+    air.configure(&cfg);
+    air.begin(ms(0));
     for t in 0..=400 {
-        air.poll(&mut bus, &cfg, t);
+        air.poll(&mut bus, ms(t));
     }
-    assert!(air.zeroed(&cfg));
+    assert!(air.zeroed());
     assert!(air.slot.latest().diff_pa.abs() < 0.01);
     *counts.borrow_mut() = 8400;
     for t in 401..=500 {
-        air.poll(&mut bus, &cfg, t);
+        air.poll(&mut bus, ms(t));
     }
     assert!(air.slot.latest().diff_pa > 50.0);
     assert!(air.slot.latest().airspeed_mps > 5.0);
@@ -212,19 +219,20 @@ fn gps_driver_epochs_and_baud_switching() {
         ..Default::default()
     };
     let mut gps = Gps::new();
-    gps.begin(&mut uart, &cfg, 0);
+    gps.configure(&cfg);
+    gps.begin(&mut uart, ms(0));
     assert_eq!(uart.baud, 9600);
     assert!(String::from_utf8_lossy(&uart.tx).contains("$PMTK251,57600"));
-    gps.poll(&mut uart, &cfg, 200);
+    gps.poll(&mut uart, ms(200));
     assert_eq!(uart.baud, 57600);
     uart.feed(GGA.as_bytes());
     uart.feed(RMC.as_bytes());
-    gps.poll(&mut uart, &cfg, 300);
+    gps.poll(&mut uart, ms(300));
     let s = gps.slot.take().expect("sample");
     assert_eq!((s.fix, s.satellites), (1, 8));
-    gps.poll(&mut uart, &cfg, 310);
+    gps.poll(&mut uart, ms(310));
     assert!(gps.slot.take().is_none());
-    gps.poll(&mut uart, &cfg, 3500); // silent > 3 s: try the other baud
+    gps.poll(&mut uart, ms(3500)); // silent > 3 s: try the other baud
     assert_eq!(uart.baud, 9600);
 }
 
@@ -234,10 +242,11 @@ fn gps_without_satellites_still_publishes() {
     let mut uart = FakeUart::new();
     let cfg = GpsConfig::default();
     let mut gps = Gps::new();
-    gps.begin(&mut uart, &cfg, 0);
+    gps.configure(&cfg);
+    gps.begin(&mut uart, ms(0));
     for t in [100, 300] {
         uart.feed(b"$GNRMC,,V,,,,,,,,,,N*4D\r\n");
-        gps.poll(&mut uart, &cfg, t);
+        gps.poll(&mut uart, ms(t));
         let s = gps.slot.take().expect("sample without a fix");
         assert_eq!(s.fix, 0);
     }
@@ -249,7 +258,8 @@ fn radio_decodes_rc_and_rejects_ignore_values() {
     let mut uart = FakeUart::new();
     let cfg = RadioConfig::default();
     let mut radio = Radio::new();
-    radio.begin(&mut uart, &cfg, 0);
+    radio.configure(&cfg);
+    radio.begin(&mut uart, ms(0));
     let mut frame = [0u8; mavlink::MAX_FRAME];
     let w = mavlink::rc_channels_override(1, 1, [1500, 1600, 1100, 1400, 1900, 1000, 0, 65535]);
     let n = mavlink::encode(
@@ -262,7 +272,7 @@ fn radio_decodes_rc_and_rejects_ignore_values() {
     );
     uart.feed(&frame[..n]);
     let mut budget = 0;
-    while radio.poll(&mut uart, &cfg, 10, &mut budget).is_some() {}
+    while radio.poll(&mut uart, ms(10), &mut budget).is_some() {}
     let rc = radio.slot.take().expect("rc");
     assert_eq!((rc.ch[1], rc.ch[4], rc.ch[6]), (1600, 1900, 1000));
     let w = mavlink::rc_channels_override(1, 1, [0; 8]);
@@ -276,7 +286,7 @@ fn radio_decodes_rc_and_rejects_ignore_values() {
     );
     uart.feed(&frame[..n]);
     let mut budget = 0;
-    while radio.poll(&mut uart, &cfg, 20, &mut budget).is_some() {}
+    while radio.poll(&mut uart, ms(20), &mut budget).is_some() {}
     assert!(radio.slot.take().is_none());
 }
 
@@ -288,7 +298,7 @@ fn radio_send_drops_instead_of_blocking() {
     assert!(radio.send(&mut uart, mavlink::id::HEARTBEAT, hb.as_slice()));
     uart.space = 3;
     assert!(!radio.send(&mut uart, mavlink::id::HEARTBEAT, hb.as_slice()));
-    assert_eq!(radio.stats(0).tx_drops, 1);
+    assert_eq!(radio.stats(ms(0)).tx_drops, 1);
 }
 
 // ---------------------------------------------------------------- BNO085 / SHTP
@@ -365,9 +375,10 @@ fn bno085_driver_resets_configures_and_publishes() {
     });
     let cfg = Bno085Config::default();
     let mut imu = Bno085::new();
-    imu.begin(&cfg, 0);
+    imu.configure(&cfg);
+    imu.begin(ms(0));
     for t in 0..400 {
-        imu.poll(&mut bus, &cfg, t);
+        imu.poll(&mut bus, ms(t));
     }
     {
         let c = chip.borrow();
@@ -389,8 +400,109 @@ fn bno085_driver_resets_configures_and_publishes() {
     let mut full = shtp::header(len, shtp::CHANNEL_REPORTS, 0).to_vec();
     full.append(&mut packet);
     chip.borrow_mut().pending = full;
-    imu.poll(&mut bus, &cfg, 400);
+    let next = imu.poll(&mut bus, ms(400)); // checks every interval/4 = 2.5 ms
+    imu.poll(&mut bus, next);
     let s = imu.slot.take().expect("imu sample");
     assert!((s.qw - h).abs() < 1e-3 && (s.qz - h).abs() < 1e-3);
     assert!(imu.health().ok());
+}
+
+// ---------------------------------------------------------------- I2C manager
+thread_local! {
+    static CLOCK_US: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+fn fake_clock() -> Instant {
+    CLOCK_US.with(|c| Instant::from_us(c.get()))
+}
+fn advance_to(t: Instant) {
+    CLOCK_US.with(|c| c.set(c.get().max(t.as_us())));
+}
+
+/// Baro (0x77) and airspeed (0x28) on one bus, run by the manager the way the
+/// sensors task does it: run(), sleep until the returned time, repeat.
+#[test]
+fn i2c_manager_schedules_devices_and_counts_per_device() {
+    use autopilot::drivers::i2c::{Device, I2cManager};
+    let chip = Rc::new(RefCell::new(FakeBaro::new()));
+    let c2 = chip.clone();
+    let bus = FakeI2c::new(move |a, w, r| match a {
+        0x77 => c2.borrow_mut().handle(a, w, r),
+        0x28 => {
+            if r.len() == 4 {
+                r.copy_from_slice(&encode4525(8192, 1000, 0));
+            }
+            true
+        }
+        _ => false,
+    });
+    let mut baro = Ms5611::new();
+    let mut air = Ms4525do::new();
+    baro.configure(&Ms5611Config::default());
+    air.configure(&Ms4525Config::default());
+    let mut i2c: I2cManager<_, 2> = I2cManager::new(bus, fake_clock);
+    let (mut baro_samples, mut air_samples, mut runs) = (0, 0, 0);
+    {
+        let mut devices: [Device<'_, _>; 2] = [&mut baro, &mut air];
+        I2cManager::check(&devices).unwrap();
+        i2c.begin(&mut devices);
+    }
+    while fake_clock() < ms(1000) {
+        let next = {
+            let mut devices: [Device<'_, _>; 2] = [&mut baro, &mut air];
+            i2c.run(&mut devices)
+        };
+        runs += 1;
+        baro_samples += baro.slot.take().is_some() as u32;
+        air_samples += air.slot.take().is_some() as u32;
+        advance_to(next.max(fake_clock() + autopilot::core::Duration::from_us(100)));
+    }
+    // OSR 4096: ~9 ms per conversion -> ~100 pressure samples in 1 s (minus temperature
+    // conversions); airspeed every 20 ms -> 50, minus the 50 zeroing samples at startup.
+    assert!((80..=110).contains(&baro_samples), "{baro_samples}");
+    assert_eq!(
+        air_samples, 0,
+        "airspeed still zeroing during the first 50 samples"
+    );
+    assert!(
+        runs < 600,
+        "the task sleeps between deadlines instead of spinning: {runs}"
+    );
+    let s = i2c.stats();
+    assert!(s[0].transactions > 2 * s[1].transactions / 2 && s[1].transactions >= 49);
+    assert_eq!((s[0].errors, s[1].errors), (0, 0));
+    assert!(baro.health().ok());
+
+    // Unplug the baro: its errors are charged to it, not to the airspeed sensor.
+    chip.borrow_mut().alive = false;
+    while fake_clock() < ms(1500) {
+        let next = {
+            let mut devices: [Device<'_, _>; 2] = [&mut baro, &mut air];
+            i2c.run(&mut devices)
+        };
+        advance_to(next.max(fake_clock() + autopilot::core::Duration::from_us(100)));
+    }
+    let s = i2c.stats();
+    assert!(s[0].errors > 0 && s[1].errors == 0);
+    assert!(air.slot.take().is_some(), "airspeed keeps working");
+
+    let mut devices: [Device<'_, _>; 2] = [&mut baro, &mut air];
+    assert!(i2c.restart(&mut devices, "airspeed"));
+    assert!(!i2c.restart(&mut devices, "nope"));
+    let mut log = CaptureLog::default();
+    i2c.report(&devices, &mut log);
+    assert!(log.contains(",baro,119,"), "{}", log.0);
+    assert_eq!(i2c.scan().as_slice(), &[0x28]);
+}
+
+#[test]
+fn i2c_manager_rejects_two_devices_on_one_address() {
+    use autopilot::drivers::i2c::{Device, I2cManager};
+    let mut a = Ms5611::new();
+    let mut b = Ms5611::new();
+    let devices: [Device<'_, FakeI2c<fn(u8, &[u8], &mut [u8]) -> bool>>; 2] = [&mut a, &mut b];
+    let clash = I2cManager::<_, 2>::check(&devices).unwrap_err();
+    assert_eq!(
+        (clash.first, clash.second, clash.address),
+        ("baro", "baro", 0x77)
+    );
 }
