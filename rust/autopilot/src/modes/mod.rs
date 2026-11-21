@@ -103,3 +103,6 @@ impl FlightState {
         state_info(self).name
     }
 }
+
+#[cfg(any(test, feature = "testkit"))]
+pub mod tests;

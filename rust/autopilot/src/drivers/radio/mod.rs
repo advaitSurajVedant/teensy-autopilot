@@ -179,3 +179,6 @@ impl Radio {
         }
     }
 }
+
+#[cfg(any(test, feature = "testkit"))]
+pub mod tests;

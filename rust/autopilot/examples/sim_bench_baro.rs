@@ -9,8 +9,6 @@ use std::sync::mpsc;
 use std::sync::OnceLock;
 use std::time::Duration;
 
-#[path = "../tests/common/mod.rs"]
-mod common;
 
 use autopilot::core::{Instant, LogOutput, Periodic};
 use autopilot::drivers::i2c::{Device, I2cManager};
@@ -83,7 +81,7 @@ fn main() {
         osr: 4096,
         seed: 42,
     };
-    let bus = common::FakeI2c::new(move |_, w: &[u8], r: &mut [u8]| chip.handle(w, r));
+    let bus = autopilot::testkit::fakes::FakeI2c::new(move |_, w: &[u8], r: &mut [u8]| chip.handle(w, r));
 
     let (tx, rx) = mpsc::channel::<String>();
     std::thread::spawn(move || {

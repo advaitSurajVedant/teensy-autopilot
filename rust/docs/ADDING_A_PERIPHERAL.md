@@ -1,7 +1,7 @@
 # Adding a peripheral
 
 Example: a battery monitor (INA219, I2C 0x40) that should be logged, health-checked,
-bench-tested on its own, and visible to the autopilot.
+tested (on the PC, on the Teensy and with the real chip), and visible to the autopilot.
 
 ## 1. Sample type: `autopilot/src/messages/mod.rs`
 
@@ -22,9 +22,9 @@ impl Sample for BatterySample {
 }
 ```
 
-## 2. Driver: `autopilot/src/drivers/ina219.rs`
+## 2. Driver: `autopilot/src/drivers/ina219/mod.rs`
 
-Copy `drivers/ms4525do.rs` (the simplest I2C driver). The shape:
+Copy the `drivers/ms4525do/` folder (the simplest I2C driver) to `drivers/ina219/`. The shape:
 
 ```rust
 #[derive(Clone, Copy, Debug)]
@@ -90,8 +90,85 @@ pub fn decode_bus_volts(raw: [u8; 2]) -> f32 {
 }
 ```
 
-Add `pub mod ina219;` to `drivers/mod.rs` and a test in `autopilot/tests/drivers.rs`
-(`FakeI2c` from `tests/common` plays the chip).
+Add `pub mod ina219;` to `drivers/mod.rs`, and at the end of `ina219/mod.rs`:
+
+```rust
+#[cfg(any(test, feature = "testkit"))]
+pub mod tests;
+```
+
+## 2b. Tests: `autopilot/src/drivers/ina219/tests.rs`
+
+Three kinds, all in this one file ([TESTING.md](TESTING.md)):
+
+```rust
+//! Tests for the INA219 battery monitor. PC: `python tools/test.py ina219`.
+//! Teensy (logic + real chip): `python tools/test.py ina219 --board`.
+use super::*;
+use crate::drivers::{I2cDevice, I2cDriver};
+use crate::testkit::prelude::*;
+
+crate::cases!("drivers/ina219":
+    decodes_bus_volts,
+    reads_and_publishes,
+    board_test_passes_on_a_fake_chip;
+    on_board: reads_a_battery_voltage,
+);
+
+/// The chip's side of the bus: answers register 0x02 with 12.0 V. `pub` so other tests can use it.
+pub fn fake_ina219(addr: u8, written: &[u8], read: &mut [u8]) -> bool {
+    if addr != 0x40 {
+        return false; // nobody home: NACK
+    }
+    if written == [0x02] && read.len() == 2 {
+        read.copy_from_slice(&((3000u16 << 3).to_be_bytes())); // 3000 * 4 mV
+    }
+    true
+}
+
+// logic: the maths, no bus
+fn decodes_bus_volts() -> TestResult {
+    ensure_near!(decode_bus_volts([0x5D, 0xC0]), 12.0, 1e-3);
+    Ok(())
+}
+
+// logic: the driver against the fake chip, time driven by hand
+fn reads_and_publishes() -> TestResult {
+    let mut bus = FakeI2c::new(fake_ina219);
+    let mut batt = Ina219::default();
+    batt.configure(&Ina219Config::default());
+    batt.begin(ms(0));
+    batt.poll(&mut bus, ms(0));
+    ensure_near!(some!(batt.slot.take()).volts, 12.0, 1e-3);
+    Ok(())
+}
+
+// on_board: the real chip on the real bus
+fn reads_a_battery_voltage(board: &mut Board) -> TestResult {
+    let mut batt = Ina219::default();
+    batt.configure(&Ina219Config::default());
+    let mut last = None;
+    board.run_i2c(&mut batt, 500, |b| last = b.slot.take().or(last));
+    let s = some!(last); // fails with "last is Some" if the chip never answered
+    ensure!((6.0..26.0).contains(&s.volts), "{} V: battery connected to VIN+/VIN-?", s.volts);
+    Ok(())
+}
+
+// the on_board test, tried on the PC against the fake chip
+fn board_test_passes_on_a_fake_chip() -> TestResult {
+    simulate(fake_ina219).run(reads_a_battery_voltage)
+}
+```
+
+Then list the part in `ALL_TESTS` (`autopilot/src/lib.rs`): `drivers::ina219::tests::PART,`
+(`cargo test` reminds you if you forget), and say what its board test needs in `HARDWARE`
+at the top of `tools/test.py`:
+`"drivers/ina219": ("INA219 on the I2C bus, battery on VIN+/VIN-", "battery")`.
+
+```sh
+python tools/test.py ina219            # PC
+python tools/test.py ina219 --board    # Teensy, with the real chip
+```
 
 ## 3. Bench firmware: one file
 
@@ -172,4 +249,5 @@ clashes with another device.
 - New condition/event, e.g. failsafe on low battery: add `Event::BatteryLow`, emit it in
   `modes/events.rs`, and add a row in `modes/rules.rs`:
   `row(S::Manual, E::BatteryLow, None, S::Failsafe),`
-- A test in `autopilot/tests/logic.rs`.
+- Tests: the new rule in `modes/tests.rs`, the whole chain (battery low -> Failsafe)
+  in `app/tests.rs`.

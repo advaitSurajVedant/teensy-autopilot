@@ -290,3 +290,6 @@ impl<B: I2c> I2cDriver<B> for Bno085 {
         self.next
     }
 }
+
+#[cfg(any(test, feature = "testkit"))]
+pub mod tests;

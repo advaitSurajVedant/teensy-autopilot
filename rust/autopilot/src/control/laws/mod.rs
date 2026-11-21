@@ -43,3 +43,6 @@ impl ControlLaw for StandardLaws {
         }
     }
 }
+
+#[cfg(any(test, feature = "testkit"))]
+pub mod tests;

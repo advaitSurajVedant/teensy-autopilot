@@ -8,3 +8,6 @@ pub mod io;
 pub use autopilot::{Autopilot, FlightControl, FlightEstimator};
 pub use config::{AutopilotConfig, RcConfig, SystemConfig};
 pub use io::{Inputs, Output};
+
+#[cfg(any(test, feature = "testkit"))]
+pub mod tests;

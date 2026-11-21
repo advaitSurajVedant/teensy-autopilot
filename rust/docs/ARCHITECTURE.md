@@ -6,7 +6,7 @@ anything is in `autopilot`, a `no_std` library that also runs in `cargo test`.
 ```
 firmware/   bin/flight.rs (task table) ── flight/tasks/*.rs (one loop each) ── platform/ (registers)
                 │ calls
-autopilot/  app/ (the cycle) ── estimation/ modes/ control/ outputs.rs ── drivers/ services/ core/
+autopilot/  app/ (the cycle) ── estimation/ modes/ control/ outputs/ ── drivers/ services/ core/
 ```
 
 ## What runs on the Teensy
@@ -16,7 +16,7 @@ once, then six tasks each loop forever at their own rate. Higher priority preemp
 
 | task | prio | runs | owns | file |
 |---|---|---|---|---|
-| PIT irq | 5 | every servo edge | servo pins | `platform/servo_pwm.rs` |
+| PIT irq | 5 | every servo edge | servo pins | `platform/servo_pwm/` |
 | UART irqs | 4 | every byte | UART buffers | `platform/uart.rs` |
 | USB irq | 3 | on USB events | USB stack | `platform/usb.rs` |
 | **control** | 3 | `sys.loop_hz` (100 Hz) | the autopilot, servo pulses | `flight/tasks/control.rs` |
@@ -58,7 +58,7 @@ RC ─────▶ sticks ─────────────────
 | estimation | `estimation/` | `trait Estimator` | `AhrsEstimator` (BNO085 fusion + baro + airspeed) |
 | modes | `modes/` | `rules.rs` table | Boot → Preflight → Disarmed → Manual / Stabilize / Failsafe |
 | control | `control/` | `trait Control` | `Layered<StandardLaws, SurfaceMixer>` |
-| outputs | `outputs.rs` | function | servo calibration, disarmed values |
+| outputs | `outputs/` | function | servo calibration, disarmed values |
 
 The algorithms are type aliases at the top of `autopilot.rs`:
 
@@ -78,7 +78,8 @@ per channel (`Off`, `Centered(-1..1)`, `Range(0..1)` or an exact `Pulse(µs)`).
   failsafe) gives an `AxisCommand` (roll/pitch/yaw/throttle), a `Mixer` maps it onto
   channels by `outN.func`.
 - A combined algorithm (one that allocates surfaces itself) implements `Control`
-  directly. `tests/logic.rs` has a small example.
+  directly. `control/layered/tests.rs` has a small example
+  (`a_single_algorithm_plugs_into_the_same_place`).
 
 `outputs` turns actuator demands into pulse widths with each channel's calibration and
 holds the disarmed values. It depends on the servos, not on the control algorithm.
@@ -101,7 +102,7 @@ holds the disarmed values. It depends on the servos, not on the control algorith
 
 ## The I2C manager
 
-`autopilot/src/drivers/i2c.rs`. One instance owns the bus; drivers implement
+`autopilot/src/drivers/i2c/`. One instance owns the bus; drivers implement
 `I2cDriver` and say when they next want it:
 
 ```rust
@@ -137,6 +138,18 @@ proves at compile time that shared data is locked correctly. Task sleeps use Sys
 | `i2c.rs` | LPI2C1 at 100/400 kHz, pin-low timeout, recovery after errors |
 | `uart.rs` | interrupt-driven RX/TX ring buffers, traffic counters |
 | `usb.rs` | USB CDC serial; opening it at 134 baud reboots into the bootloader (upload without the button) |
-| `servo_pwm.rs` | 12 servo outputs on any pins: PIT-timed edges from `FrameScheduler` |
+| `servo_pwm/` | 12 servo outputs on any pins: PIT-timed edges from `FrameScheduler` |
 | `sd.rs` | microSD over SPI (bit-banged on the SDIO pins) + FAT via `embedded-sdmmc` |
-| `clock.rs` | `now()`: the µs clock |
+| `clock/` | `now()`: the µs clock |
+
+## Parts and tests
+
+Every part is a folder with the same two files: `mod.rs` (what it does in its top
+comment, its `Config`, the code) and `tests.rs` (its tests). The tests run on the PC
+(`cargo test`) and, unchanged, on the Teensy (the `selftest` firmware), and drivers add
+tests against the real hardware. One command for all of it: `python tools/test.py <part>
+[--board]`. [TESTING.md](TESTING.md) explains it; [PARTS.md](PARTS.md) lists every part.
+
+The selftest firmware gets more ITCM than the flight firmware (320 KB vs 192 KB, set in
+`firmware/build.rs`) because it carries every test. The flight firmware's code is about
+174 KB of its 192 KB: if it outgrows that, give it more ITCM the same way.

@@ -161,3 +161,6 @@ impl Gps {
         }
     }
 }
+
+#[cfg(any(test, feature = "testkit"))]
+pub mod tests;

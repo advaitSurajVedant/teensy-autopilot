@@ -1,5 +1,9 @@
 # Bench testing: one peripheral at a time
 
+Quick checks of one part (seconds, pass/fail): `python tools/test.py <part> --board`,
+see [TESTING.md](TESTING.md). This page is the long version: one peripheral at a time,
+with phases, config changes, live plots and a report you can keep.
+
 Goal: before anything flies, every peripheral has a saved report showing it talks to
 the Teensy, gives plausible data at the configured rate, and reacts correctly when its
 configuration changes. Later, `system` runs everything together.
