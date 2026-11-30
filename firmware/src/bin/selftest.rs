@@ -22,7 +22,7 @@
 
 #[rtic::app(device = teensy4_bsp, peripherals = true, dispatchers = [KPP])]
 mod app {
-    use autopilot::core::LogOutput;
+    use autopilot::core::{LogLine, LogOutput};
     use autopilot::services::console::{self, Console, FirmwareInfo};
     use autopilot::testkit::runner::{self, Kinds};
     use autopilot::testkit::Board;
@@ -118,13 +118,24 @@ mod app {
         let mut log = WaitingLog;
 
         // One I2C transfer on the real bus, in the shape the tests use.
+        let mut reported_i2c_errors = 0;
         let mut transfer = |addr: u8, w: &[u8], r: &mut [u8]| -> bool {
-            match (w.is_empty(), r.is_empty()) {
+            let result = match (w.is_empty(), r.is_empty()) {
                 (_, true) => i2c.write(addr, w),
                 (true, false) => i2c.read(addr, r),
                 (false, false) => i2c.write_read(addr, w, r),
+            };
+            if let Err(status) = result {
+                // Preserve the controller's diagnosis; Board's fake-compatible
+                // bus adapter otherwise only exposes a boolean NACK.
+                if reported_i2c_errors < 5 {
+                    let mut line = LogLine::start("#i2c_error", clock::now());
+                    line.u(addr as u32).u(status.bits());
+                    usb::UsbLog.line(&mut line);
+                    reported_i2c_errors += 1;
+                }
             }
-            .is_ok()
+            result.is_ok()
         };
         let mut board = Board::new(&mut transfer, gps, radio, xshut, &clock::now);
         let parts = [autopilot::ALL_TESTS, firmware::FIRMWARE_TESTS];

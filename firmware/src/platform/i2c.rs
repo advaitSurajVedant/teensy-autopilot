@@ -37,8 +37,18 @@ impl SensorBus {
     fn recover(&mut self) {
         self.errors = self.errors.wrapping_add(1);
         self.inner.set_controller_enable(false);
-        self.inner.clear_fifo();
-        self.inner.clear_controller_status(ControllerStatus::all());
+        // Disabling + flushing alone leaves the previous transfer's state
+        // behind. On hardware an address-only scan then reported alternating
+        // phantom ACKs after NACKs. Reset the controller and restore its timing.
+        const CONFIG: [usize; 7] = [0x20, 0x24, 0x28, 0x2C, 0x48, 0x50, 0x58];
+        // SAFETY: this instance exclusively owns LPI2C1; controller is disabled.
+        let saved = CONFIG.map(|offset| unsafe {
+            core::ptr::read_volatile((LPI2C1_BASE + offset) as *const u32)
+        });
+        self.inner.reset_controller();
+        for (offset, value) in CONFIG.into_iter().zip(saved) {
+            unsafe { core::ptr::write_volatile((LPI2C1_BASE + offset) as *mut u32, value) };
+        }
         self.inner.set_controller_enable(true);
     }
 }
@@ -53,6 +63,16 @@ impl I2c for SensorBus {
         address: u8,
         operations: &mut [Operation<'_>],
     ) -> Result<(), Self::Error> {
+        // Recovery can release the controller before the bus-idle detector has
+        // observed STOP. Back-to-back scan probes must allow that to settle.
+        let start = super::clock::now_us();
+        while self.inner.controller_status().contains(ControllerStatus::BUS_BUSY) {
+            if super::clock::now_us() - start >= 1000 {
+                let status = self.inner.controller_status();
+                self.recover();
+                return Err(status);
+            }
+        }
         let result = self.inner.transaction(address, operations);
         if result.is_err() {
             self.recover();

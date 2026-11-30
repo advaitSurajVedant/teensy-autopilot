@@ -9,12 +9,15 @@ Agents (Codex, Gemini) append here as they work; see AGENTS.md. Newest session a
 - Upload retries committed (3d179d8); isolated simulation clocks (4a47447), 106 PC tests pass.
 - Startup and USB data-endpoint faults fixed and confirmed: two successive
   selftest uploads each took 2 attempts and each answered #hello on COM4.
-- Next: on-board logic tests, clock/PWM tests, then sensor bring-up.
+- Steps 0-3 complete: builds, 106 PC tests, 80 on-board logic cases, clock and PWM.
+- Step 4 in progress: barometer selftest and full bench PASS. Investigating I2C
+  scan/recovery faults; IMU, range and GPS selftests have not yet passed.
+  Remaining: finish sensor bring-up/benches, then flight/system and docs.
 
 ## Needs Advait
 
-- Nothing currently: Advait pressed the button to recover the old startup-panic
-  firmware. Subsequent USB reboot/uploads now work without a button press.
+- Board reconnected by Advait on 2026-11-30; hardware work resumed.
+  No sensor wiring diagnosis has been established yet.
 
 ## Sessions
 
@@ -74,3 +77,33 @@ Agents (Codex, Gemini) append here as they work; see AGENTS.md. Newest session a
 - PWM still FAIL after clock correction: 1017 us vs 1000 +/-10, repeated in bench_results/selftest/20261129-235217/ and 20261129-235250/. Relative PIT reload adds register/handler time every edge; switched to absolute edge deadlines and removed a duplicate LDVAL subtraction (HAL already subtracts one). Hardware rerun underway.
 - Windows CP1252 stdout crashed when printing the failed approximately-equal assertion before reports could be saved. test.py and bench.py now escape unrepresentable console characters; report content remains UTF-8.
 - PWM PASS with unchanged 10 us width / 50 us period tolerances: bench_results/selftest/20261129-235423/. Proceeding to step 4.
+- 3464d60 commits the clock/PWM fixes and console encoding protection.
+- I2C FAIL: nothing answered, bench_results/selftest/20261129-235440/.
+  MS5611 FAIL: no samples, bench_results/selftest/20261129-235441/.
+  Diagnostic rerun bench_results/selftest/20261129-235544/ reports status
+  33554433 (0x02000001: BUS_BUSY plus transmit-ready), before any address
+  transfer. Need to check pad levels/pull-ups and controller recovery next;
+  do not yet blame individual sensors. Selftest diagnostic additions are uncommitted.
+- 2026-11-30: tool session resumed with no Teensy enumerated; Advait confirmed
+  it is unplugged. Further hardware steps blocked on reconnection.
+
+## 2026-11-30 10:54 EST - Codex (continued after reconnect)
+
+- Reconnected COM4; preceding upload exhausted its retries while unplugged.
+  New upload succeeded on attempt 2. Scan found only 0x4A:
+  bench_results/selftest/20261130-105453/. Baro/IMU/range/GPS selftests then failed:
+  20261130-105511, 105512, 105540, 105542 under bench_results/selftest/.
+- Baro bench PASS 17/17: bench_results/baro/20261130-105606/. Pressure ~98.5 kPa,
+  default ~69-70 Hz and OSR256 ~208 Hz, no device errors. This proves baro wiring
+  works and makes the preceding scan/recovery behavior suspect.
+- Fresh selftest MS5611 PASS: bench_results/selftest/20261130-105754/.
+- Added scan regression requiring address-only probes (no payload consumption),
+  confirmed FAIL before fix. Switched both scan paths from byte reads to empty
+  writes; all 107 PC tests PASS (bench_results/setup/pc-scan.log).
+- Hardware empty-write scan revealed alternating phantom ACKs after NACKs
+  (bench_results/selftest/20261130-105756/); MS5611 afterward still PASS (105757).
+  Investigating LPI2C recovery: flush/disable was not a full controller reset.
+  Added reset with timing-register preservation and a bounded bus-idle wait;
+  hardware validation pending. Temporary GPIO PSR diagnostic was inconclusive
+  and removed; selftest now records the first five raw controller error statuses.
+- I2C recovery validation PASS for connected devices: scan now finds [0x4A,0x77], missing only unwired airspeed (expected FAIL unchanged), bench_results/selftest/20261130-105946/. IMU still produces no reports (105947); debugging its protocol next. All 107 PC tests PASS before checkpoint.

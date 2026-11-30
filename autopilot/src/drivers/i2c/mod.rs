@@ -219,12 +219,12 @@ impl<B: I2c, const N: usize> I2cManager<B, N> {
         self.report_start = now;
     }
 
-    /// Addresses that answer a one-byte read (for bring-up: "is it wired?").
+    /// Addresses that ACK an address-only write (for bring-up: "is it wired?").
+    /// Do not read payload bytes: a scan must not consume a sensor's protocol data.
     pub fn scan(&mut self) -> heapless::Vec<u8, 32> {
         let mut found = heapless::Vec::new();
         for addr in SCAN_FIRST..=SCAN_LAST {
-            let mut b = [0u8; 1];
-            if self.bus.inner.read(addr, &mut b).is_ok() {
+            if self.bus.inner.write(addr, &[]).is_ok() {
                 let _ = found.push(addr);
             }
         }
