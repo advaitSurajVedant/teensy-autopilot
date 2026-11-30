@@ -143,7 +143,7 @@ fn parser_decodes_c_library_frames() -> TestResult {
 
 // ---------------------------------------------------------------- on the board
 
-/// The real ELRS receiver sends MAVLink on Serial2 and the sticks arrive as RC.
+/// The real ELRS receiver sends MAVLink on Serial1 and the sticks arrive as RC.
 /// Needs the transmitter on and bound (receiver LED solid).
 fn receives_rc_from_the_transmitter(board: &mut Board) -> TestResult {
     let mut radio = Radio::new();
@@ -157,7 +157,7 @@ fn receives_rc_from_the_transmitter(board: &mut Board) -> TestResult {
     let stats = radio.stats((board.now)());
     ensure!(
         stats.rx_msgs > 0,
-        "no MAVLink: receiver TX -> pin 7, MAVLink output, 460800 baud? ({} bad frames)",
+        "no MAVLink: receiver TX -> pin 0, MAVLink output, 460800 baud? ({} bad frames)",
         stats.rx_drops
     );
     ensure!(got_rc, "MAVLink arrives but no RC: is the transmitter on and bound?");

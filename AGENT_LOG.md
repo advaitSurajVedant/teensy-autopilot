@@ -4,16 +4,16 @@ Agents (Codex, Gemini) append here as they work; see AGENTS.md. Newest session a
 
 ## Status
 
-- Branch `agent/bringup`; checkpoint 84b6c45 includes the supplied staged restructure.
-- All ten firmware environments built successfully; initial 105 PC tests passed.
-- Upload retries committed (3d179d8); isolated simulation clocks (4a47447), 106 PC tests pass.
-- Startup and USB data-endpoint faults fixed and confirmed: two successive
-  selftest uploads each took 2 attempts and each answered #hello on COM4.
-- Steps 0-3 complete: builds, 110 PC tests, 80 on-board logic cases, clock and PWM.
-- Step 4 in progress: barometer selftest and full bench PASS. I2C scan/recovery
-  fixed. IMU has an oversized-packet fix but still has hardware arbitration errors;
-  range and GPS selftests have not yet passed.
-  Remaining: finish sensor bring-up/benches, then flight/system and docs.
+- Working on `agent/bringup`; no pushes. 110 PC tests and 84 on-board logic cases
+  PASS; clock/PWM and barometer selftest/full bench PASS. All ten firmware builds PASS.
+- Two requested selftest uploads each took 2 attempts and answered #hello on COM4.
+  Every upload path retries automatically (3 total attempts).
+- Fixed startup/USB, clock/PWM timing, I2C recovery/scanning, BNO085 oversized
+  packets, range calibration hangs, and SD startup/console starvation.
+- Flight runs at 100 Hz, stayed unarmed/preflight for a minute, throttle 1000 us,
+  surfaces 1500 us. Integrated bench still FAIL due to missing/unhealthy sensors.
+- IMU and range need hardware follow-up below. GPS now uses pins 7/8
+  at Advait's request; all ten builds pass with updated IRQ maps and docs.
 
 ## Needs Advait
 
@@ -25,10 +25,11 @@ Agents (Codex, Gemini) append here as they work; see AGENTS.md. Newest session a
 - Range: no ACK at 0x29 after XSHUT release. Check VIN/3.3 V and GND, SDA -> 18,
   SCL -> 19, XSHUT -> 32; measure XSHUT high after reset. Confirm module is VL53L1X.
   Once it answers, provide a flat target about 30 cm away for the target bench phase.
-- GPS wiring mismatch CONFIRMED by Advait: GPS RX is on Teensy 7 and GPS TX on 8.
-  Firmware uses Serial1: move GPS TX -> Teensy 0 (RX1), GPS RX -> Teensy 1 (TX1).
-  Keep 3.3 V and common GND. Pins 7/8 are reserved for the future radio.
-  Rerun GPS selftest and bench after rewiring; no firmware pin remap made.
+- GPS now uses Serial2 in firmware: **GPS TX -> Teensy 7 (RX2), GPS RX -> Teensy 8
+  (TX2)**. Advait previously described the reverse; swap these two signal wires.
+  Keep 3.3 V and common GND. Future radio is now on Serial1 pins 0 RX / 1 TX.
+- No SD card in Teensy during these runs (Advait says card is in RadioMaster Pocket).
+  SD absence handling is verified; actual card read/write testing remains pending.
 
 ## Sessions
 
@@ -182,3 +183,22 @@ Agents (Codex, Gemini) append here as they work; see AGENTS.md. Newest session a
   no arming settings changed. Initial defaults restored after rate measurement.
 - User now requests GPS on pins 7/8 because wires cannot reach 0/1. Implementing
   this next, with TX/RX crossing explained; future radio will move to Serial1.
+
+- Implemented requested GPS remap: LPUART4 / Serial2 pins 7 RX, 8 TX, including
+  IRQ bindings in flight, selftest and bench. Future radio moved to LPUART6 /
+  Serial1 pins 0 RX, 1 TX. Updated wiring, test diagnostics and AGENTS.md.
+- GPS remap selftest uploaded on attempt 2 and answered #hello on COM4;
+  report bench_results/selftest/20261130-112517/: four logic PASS, real GPS FAIL
+  (no NMEA yet; signal-wire reversal still needs correcting). Board currently
+  runs this selftest firmware. No radio is connected.
+- Final host validation: all 110 PC tests PASS (bench_results/setup/pc-remap-final.log),
+  all four upload-retry regression tests PASS (upload-retries-final.log); Python
+  tool syntax and git diff whitespace checks PASS. All three firmware IRQ maps
+  match the new UART owners. No stale GPS/Serial1 wiring remains in active docs.
+- All plan steps have been attempted; successful portions and hardware blockers
+  are recorded above. Further meaningful sensor verification needs the physical
+  wiring actions under Needs Advait. No failed hardware assertions were weakened.
+
+- GPS remap: all ten environments PASS, bench_results/setup/build-gps-remap-all.log.
+  Advait supplied a wiring photo; IMU and GPS power LEDs are lit. Range wiring is
+  partially obscured beneath GPS; photo alone cannot verify end-to-end continuity.

@@ -4,8 +4,8 @@
 //!
 //! | Device | Teensy pins |
 //! |---|---|
-//! | GPS (Serial1 = LPUART6) | 0 RX, 1 TX |
-//! | ELRS (Serial2 = LPUART4) | 7 RX, 8 TX |
+//! | GPS (Serial2 = LPUART4) | 7 RX, 8 TX |
+//! | ELRS (Serial1 = LPUART6) | 0 RX, 1 TX |
 //! | I2C sensors (LPI2C1) | 18 SDA, 19 SCL |
 //! | Rangefinder XSHUT | 32 |
 //! | Actuators ch1..12 | 2 3 4 5 6 15 22 23 28 29 36 37 |
@@ -138,8 +138,8 @@ pub fn init_with<T>(instances: impl Into<board::Instances>, early: impl FnOnce(S
     };
     let i2c = SensorBus::new(board::lpi2c(lpi2c1, pins.p19, pins.p18, speed));
 
-    let gps_uart = Uart::new(board::lpuart(lpuart6, pins.p1, pins.p0, gps_baud));
-    let radio_uart = Uart::new(board::lpuart(lpuart4, pins.p8, pins.p7, radio_baud));
+    let gps_uart = Uart::new(board::lpuart(lpuart4, pins.p8, pins.p7, gps_baud));
+    let radio_uart = Uart::new(board::lpuart(lpuart6, pins.p1, pins.p0, radio_baud));
 
     let xshut = gpio2.output(pins.p32).expect("xshut port");
     xshut.clear();

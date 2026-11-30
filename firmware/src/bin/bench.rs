@@ -77,12 +77,12 @@ mod app {
         usb::on_interrupt();
     }
 
-    #[task(binds = LPUART6, priority = 3)]
+    #[task(binds = LPUART4, priority = 3)]
     fn gps_irq(_: gps_irq::Context) {
         uart::on_interrupt(uart::Port::Gps);
     }
 
-    #[task(binds = LPUART4, priority = 3)]
+    #[task(binds = LPUART6, priority = 3)]
     fn radio_irq(_: radio_irq::Context) {
         uart::on_interrupt(uart::Port::Radio);
     }

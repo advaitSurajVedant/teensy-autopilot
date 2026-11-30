@@ -28,9 +28,9 @@ Teensy 4.1 on USB (only USB power), on a breadboard, with:
 | BNO085 IMU | I2C (SDA 18, SCL 19) | 0x4A | yes |
 | MS5611 barometer | I2C | 0x77 | yes |
 | VL53L1X rangefinder ("lidar") | I2C + XSHUT pin 32 | 0x29 | yes |
-| GPS (PA1010D) | Serial1 (pins 0 RX, 1 TX) | NMEA 9600 baud | yes |
+| GPS (PA1010D) | Serial2 (pins 7 RX, 8 TX) | NMEA 9600 baud | yes |
 | MS4525DO airspeed | I2C | 0x28 | **no** (not wired yet) |
-| ELRS receiver | Serial2 | MAVLink 460800 | **no** (don't have it yet) |
+| ELRS receiver | Serial1 | MAVLink 460800 | **no** (don't have it yet) |
 | servos / ESC / motor | outputs | | **no**: nothing is on the outputs |
 
 Wiring is "probably right" per Advait, not verified. If a device doesn't answer, first

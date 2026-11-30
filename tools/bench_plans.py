@@ -180,8 +180,8 @@ def gps_checks(c):
     stat = c.s.stream("gpsstat", "default")
     if stat:
         got = stat[-1]["bytes"] - stat[0]["bytes"]
-        c.custom("default", "bytes arriving on pin 0 (RX1)", got > 0, got, "> 0",
-                 "" if got else "nothing received: GPS TX -> Teensy pin 0, power, GND")
+        c.custom("default", "bytes arriving on pin 7 (RX2)", got > 0, got, "> 0",
+                 "" if got else "nothing received: GPS TX -> Teensy pin 7, power, GND")
         errs = stat[-1]["checksum_errors"] - stat[0]["checksum_errors"]
         sent = stat[-1]["sentences"] - stat[0]["sentences"]
         c.custom("default", "valid NMEA sentences", sent > 0, sent, "> 0",
@@ -197,7 +197,7 @@ def gps_checks(c):
 
 
 GPS = Plan(
-    "bench_gps", "gps", "Adafruit Mini GPS PA1010D (Serial1, pins 0/1)",
+    "bench_gps", "gps", "Adafruit Mini GPS PA1010D (Serial2, pins 7/8)",
     [
         ("phase", "default", 15, "Nothing to do. 5 fixes/s expected (no sky view needed to pass)."),
         ("cmd", "set gps.rate_hz 1"), ("cmd", "restart gps"),
@@ -206,8 +206,8 @@ GPS = Plan(
     ],
     gps_checks, "Mini GPS on J4 (5 V, UART)",
     setup=["GPS VIN -> 5 V (3.3 V also works), GND -> GND",
-           "GPS TX -> Teensy pin 0 (RX1)   <- crossed over: TX goes to RX",
-           "GPS RX -> Teensy pin 1 (TX1)",
+           "GPS TX -> Teensy pin 7 (RX2)   <- crossed over: TX goes to RX",
+           "GPS RX -> Teensy pin 8 (TX2)",
            "Near a window if you want a fix (not needed to pass)"],
     plots=[("Bytes / sentences received", "gpsstat", ["bytes", "sentences"]),
            ("Satellites, fix", "gps", ["sats", "fix"])],
@@ -234,7 +234,7 @@ def radio_checks(c):
 
 
 RADIO = Plan(
-    "bench_radio", "radio", "RadioMaster XR1 Nano, ELRS MAVLink mode (Serial2, pins 7/8, 460800)",
+    "bench_radio", "radio", "RadioMaster XR1 Nano, ELRS MAVLink mode (Serial1, pins 0/1, 460800)",
     [
         ("prompt", "Turn the transmitter on and wait until the receiver LED is solid (bound)."),
         ("phase", "link", 10, "Leave the sticks centred. RC channels should sit near 1500."),
@@ -243,13 +243,13 @@ RADIO = Plan(
     ],
     radio_checks, "XR1 Nano on J3, transmitter on and bound, receiver in MAVLink mode",
     setup=["XR1 Nano 5 V -> 5 V, GND -> GND",
-           "Receiver TX -> Teensy pin 7 (RX2), receiver RX -> Teensy pin 8 (TX2)",
+           "Receiver TX -> Teensy pin 0 (RX1), receiver RX -> Teensy pin 1 (TX1)",
            "Receiver set to MAVLink output, 460800 baud (ELRS web UI / Lua script)",
            "Transmitter on and bound to the receiver"],
     plots=[("RC sticks (us)", "rc", ["ch1", "ch2", "ch3", "ch4"]),
            ("Link (RSSI)", "radio", ["rssi", "remrssi"])],
     troubleshoot=["no rc lines: receiver not in MAVLink mode or wrong baud",
-                  "telemetry sent = 0: TX2 (pin 8) not connected to the receiver RX"],
+                  "telemetry sent = 0: TX1 (pin 1) not connected to the receiver RX"],
 )
 
 

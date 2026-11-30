@@ -12,8 +12,8 @@ names, log format and bench tools, so either firmware can be checked with the sa
 | Barometer | MS5611 (GY-63) | I2C 0x77 | 18, 19 |
 | Airspeed | MS4525DO + pitot | I2C 0x28 | 18, 19 |
 | Rangefinder | VL53L1X | I2C 0x29 + XSHUT | 18, 19, 32 |
-| GPS | Adafruit Mini GPS PA1010D | Serial1, NMEA | 0 RX, 1 TX |
-| ELRS receiver | RadioMaster XR1 Nano | Serial2, MAVLink 460800 | 7 RX, 8 TX |
+| GPS | Adafruit Mini GPS PA1010D | Serial2, NMEA | 7 RX, 8 TX |
+| ELRS receiver | RadioMaster XR1 Nano | Serial1, MAVLink 460800 | 0 RX, 1 TX |
 | Logging | microSD | built-in SDIO | 42-47 |
 | Actuators | 12 PWM channels | | 2 3 4 5 6 15 22 23 28 29 36 37 |
 
@@ -115,7 +115,7 @@ pass; the barometer passes its selftest and full bench. USB startup/reboot, I2C
 recovery, and bounded sensor/SD startup have been exercised on the board.
 
 Bring-up is incomplete: BNO085 I2C transfers still lose arbitration, VL53L1X does
-not acknowledge, and GPS wiring must move to Serial1 (GPS TX -> pin 0, RX -> pin 1).
+not acknowledge, and GPS wiring must move to Serial2 (GPS TX -> pin 7, RX -> pin 8).
 Airspeed and radio are not connected. Flight stays in preflight with the motor
 output at 1000 us and surfaces at 1500 us. See `AGENT_LOG.md` for measured results,
 report locations and the remaining hardware checks. This is not flight-ready.

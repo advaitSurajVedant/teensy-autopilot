@@ -38,8 +38,8 @@ In the order data flows through `Autopilot::step()`:
 | `drivers/bno085` | BNO085 IMU (SHTP), I2C 0x4A | 3 | 1 | `imu` |
 | `drivers/ms4525do` | MS4525DO airspeed, I2C 0x28 | 3 | 1 | `airspeed` |
 | `drivers/vl53l1x` | VL53L1X rangefinder, I2C 0x29 + XSHUT | 3 | 1 | `range` |
-| `drivers/gps` | PA1010D GPS, NMEA on Serial1 | 4 | 1 | `gps` |
-| `drivers/radio` | ELRS receiver, MAVLink on Serial2 | 5 | 1 | `radio` |
+| `drivers/gps` | PA1010D GPS, NMEA on Serial2 | 4 | 1 | `gps` |
+| `drivers/radio` | ELRS receiver, MAVLink on Serial1 | 5 | 1 | `radio` |
 | `drivers/servo` | servo pulse timing (which pin changes when) | 2 | | `pwm` |
 | `drivers/device` | what every driver shares: sample slot, port stats | 3 | | |
 

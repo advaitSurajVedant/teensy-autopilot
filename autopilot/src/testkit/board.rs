@@ -36,9 +36,9 @@ pub type BoardI2c<'a> = FakeI2c<Transfer<'a>>;
 pub struct Board<'a> {
     /// Sensor bus, LPI2C1 (pins 18 SDA, 19 SCL).
     pub i2c: BoardI2c<'a>,
-    /// GPS UART, Serial1 (pins 0 RX, 1 TX).
+    /// GPS UART, Serial2 (pins 7 RX, 8 TX).
     pub gps: &'a mut dyn ByteStream,
-    /// ELRS receiver UART, Serial2 (pins 7 RX, 8 TX).
+    /// ELRS receiver UART, Serial1 (pins 0 RX, 1 TX).
     pub radio: &'a mut dyn ByteStream,
     /// Rangefinder XSHUT (pin 32).
     pub xshut: &'a mut dyn OutputPin<Error = Infallible>,

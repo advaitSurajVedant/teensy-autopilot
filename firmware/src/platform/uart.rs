@@ -95,9 +95,9 @@ impl Uart {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Port {
-    /// Serial1 (LPUART6), pins 0/1: GPS
+    /// Serial2 (LPUART4), pins 7/8: GPS
     Gps = 0,
-    /// Serial2 (LPUART4), pins 7/8: ELRS radio
+    /// Serial1 (LPUART6), pins 0/1: ELRS radio
     Radio = 1,
 }
 

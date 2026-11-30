@@ -80,7 +80,7 @@ fn without_satellites_still_publishes() -> TestResult {
 
 // ---------------------------------------------------------------- on the board
 
-/// The real GPS module talks NMEA on Serial1 and the driver publishes samples.
+/// The real GPS module talks NMEA on Serial2 and the driver publishes samples.
 /// No satellites needed (indoors is fine): this checks the wiring and the baud.
 fn module_sends_nmea(board: &mut Board) -> TestResult {
     let mut gps = Gps::new();
@@ -93,7 +93,7 @@ fn module_sends_nmea(board: &mut Board) -> TestResult {
         samples >= 1 && gps.parser().sentences() >= 4
     });
     let p = gps.parser();
-    ensure!(p.sentences() > 0, "no NMEA: GPS TX -> pin 0, RX -> pin 1, 3.3 V, {} baud?", gps.current_baud());
+    ensure!(p.sentences() > 0, "no NMEA: GPS TX -> pin 7, RX -> pin 8, 3.3 V, {} baud?", gps.current_baud());
     ensure!(p.sentences() >= 4, "only {} NMEA sentences in 3 s", p.sentences());
     ensure!(samples >= 1, "{} sentences but no sample (no RMC sentence?)", p.sentences());
     ensure!(p.checksum_errors() <= 1, "{} bad checksums (noise on the line?)", p.checksum_errors());

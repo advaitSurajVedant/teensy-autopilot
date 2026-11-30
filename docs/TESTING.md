@@ -40,7 +40,7 @@ against the real hardware: the sensor answers, its numbers make sense, the timin
 | drivers/bno085 | `gives_a_unit_quaternion` | BNO085, board still |
 | drivers/ms4525do | `reads_still_air` | MS4525DO, pitot out of drafts |
 | drivers/vl53l1x | `measures_a_distance` | VL53L1X + XSHUT, something 10 cm - 2 m away |
-| drivers/gps | `module_sends_nmea` | GPS on Serial1 (no satellites needed) |
+| drivers/gps | `module_sends_nmea` | GPS on Serial2 (no satellites needed) |
 | drivers/radio | `receives_rc_from_the_transmitter` | ELRS receiver, transmitter bound |
 | platform/clock | 3 tests: µs clock vs CPU cycles, delays | nothing |
 | platform/servo_pwm | `pulses_have_the_right_width_and_rate` | **nothing on output 1: unplug the ESC** |
@@ -216,5 +216,5 @@ The selftest firmware's console can also be used by hand (any serial monitor, 11
   so an absent card cannot stall diagnostics for tens of seconds.
 - `--auto` records the initial still/system phases. Physical target placement and
   rotation phases still require an operator; skipped phases are not verification.
-- GPS uses Serial1: module TX -> Teensy 0, module RX -> Teensy 1, common ground.
-  Pins 7/8 belong to the future radio and are not the GPS input.
+- GPS uses Serial2: module TX -> Teensy 7, module RX -> Teensy 8, common ground.
+  Pins 0/1 now belong to the future radio and are not the GPS input.

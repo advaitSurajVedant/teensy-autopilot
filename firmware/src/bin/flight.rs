@@ -136,11 +136,11 @@ mod app {
     fn pwm_irq(_: pwm_irq::Context) {
         servo_pwm::on_interrupt();
     }
-    #[task(binds = LPUART6, priority = 4)]
+    #[task(binds = LPUART4, priority = 4)]
     fn gps_irq(_: gps_irq::Context) {
         uart::on_interrupt(uart::Port::Gps);
     }
-    #[task(binds = LPUART4, priority = 4)]
+    #[task(binds = LPUART6, priority = 4)]
     fn radio_irq(_: radio_irq::Context) {
         uart::on_interrupt(uart::Port::Radio);
     }
