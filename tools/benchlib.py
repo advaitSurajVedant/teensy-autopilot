@@ -2,9 +2,11 @@
 
 The firmware (C++ or Rust branch, same format) prints:
     #hello,<firmware>,<lang>,<version>        identity
-    #schema,<stream>,t_ms,<field>,...         column names for a stream
-    <stream>,<t_ms>,<value>,...               data
-    health,<t_ms>,<device>,<state>,<ok>,<errors>,<rate_hz>
+    #schema,<stream>,t_us,<field>,...         column names for a stream
+    <stream>,<t_us>,<value>,...               data
+    health,<t_us>,<device>,<state>,<ok>,<errors>,<rate_hz>
+(The C++ firmware sends t_ms instead of t_us. Both are read; rows always get
+a float `t_ms` so checks and plots work with either.)
     #cmd / #param_set / #ok / #error / ...    console traffic
 """
 from __future__ import annotations
@@ -150,8 +152,13 @@ class Session:
                     row[name] = float(value)
                 except ValueError:
                     row[name] = value
+            normalize_time(row)
             s.rows.setdefault(parts[0], []).append((phase, row))
         return s
+
+    def columns(self, name):
+        """CSV columns of a stream (time as t_ms, whatever the firmware sent)."""
+        return ["t_ms" if c == "t_us" else c for c in self.schemas[name]]
 
     def stream(self, name, phase=None, device=None):
         out = [r for p, r in self.rows.get(name, []) if phase is None or p == phase]
@@ -161,12 +168,19 @@ class Session:
 
     def write_csvs(self, folder: Path):
         for name, rows in self.rows.items():
-            cols = ["phase"] + self.schemas[name]
+            cols = ["phase"] + self.columns(name)
             with (folder / f"{name}.csv").open("w", newline="") as f:
                 w = csv.writer(f)
                 w.writerow(cols)
                 for phase, row in rows:
                     w.writerow([phase] + [row.get(c, "") for c in cols[1:]])
+
+
+def normalize_time(row):
+    """Rust firmware stamps rows in µs (t_us), C++ in ms (t_ms): give every row t_ms."""
+    if "t_us" in row:
+        us = row.pop("t_us")
+        row["t_ms"] = us / 1000.0 if isinstance(us, float) else us
 
 
 # ---------------------------------------------------------------- checks

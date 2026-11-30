@@ -6,12 +6,12 @@
 //!   python tools/bench.py run baro --no-upload --auto --port /dev/pts/N
 use std::io::{BufRead, Write};
 use std::sync::mpsc;
-use std::time::{Duration, Instant};
+use std::sync::OnceLock;
+use std::time::Duration;
 
-#[path = "../tests/common/mod.rs"]
-mod common;
 
-use autopilot::core::{LogOutput, Periodic};
+use autopilot::core::{Instant, LogOutput, Periodic};
+use autopilot::drivers::i2c::{Device, I2cManager};
 use autopilot::drivers::ms5611::{self, Ms5611, Ms5611Config};
 use autopilot::drivers::DeviceInfo;
 use autopilot::messages::{BaroSample, Sample};
@@ -81,7 +81,7 @@ fn main() {
         osr: 4096,
         seed: 42,
     };
-    let mut bus = common::FakeI2c::new(move |_, w: &[u8], r: &mut [u8]| chip.handle(w, r));
+    let bus = autopilot::testkit::fakes::FakeI2c::new(move |_, w: &[u8], r: &mut [u8]| chip.handle(w, r));
 
     let (tx, rx) = mpsc::channel::<String>();
     std::thread::spawn(move || {
@@ -92,10 +92,10 @@ fn main() {
         }
     });
 
-    let start = Instant::now();
-    let now = || start.elapsed().as_millis() as u32;
     let mut cfg = Ms5611Config::default();
     let mut baro = Ms5611::new();
+    baro.configure(&cfg);
+    let mut i2c: I2cManager<_, 1> = I2cManager::new(bus, clock);
     let mut console = Console::new(FirmwareInfo {
         name: "bench_baro",
         language: "rust-sim",
@@ -103,12 +103,12 @@ fn main() {
     });
     let mut out = Stdout;
     let mut health = HealthReporter::default();
-    let mut health_timer = Periodic::new(1000);
+    let mut health_timer = Periodic::new(autopilot::core::Duration::from_secs(1));
     let schemas: &[(&str, &str)] = &[(BaroSample::STREAM, BaroSample::FIELDS)];
-    baro.begin(&cfg, now());
+    i2c.begin(&mut [&mut baro as Device<'_, _>]);
     console.print_hello(&mut out);
     loop {
-        let t = now();
+        let t = clock();
         while let Ok(text) = rx.try_recv() {
             for b in text.bytes().chain([b'\n']) {
                 let Some(line) = console.feed(b) else {
@@ -121,18 +121,22 @@ fn main() {
                     schemas,
                     help: &[],
                 };
-                match console.execute(&line, t, &mut ctx, &mut out) {
-                    Outcome::Done => {}
-                    Outcome::Restart(_) => {
-                        baro.begin(&cfg, t);
-                        console::ok(&mut out, "restarted");
-                    }
-                    Outcome::Command(_) => console::error(&mut out, "unknown command (try help)"),
+                let (restart, unknown) = match console.execute(&line, t, &mut ctx, &mut out) {
+                    Outcome::Done => (false, false),
+                    Outcome::Restart(_) => (true, false),
+                    Outcome::Command(_) => (false, true),
                 };
+                baro.configure(&cfg);
+                if restart {
+                    i2c.restart(&mut [&mut baro as Device<'_, _>], "baro");
+                    console::ok(&mut out, "restarted");
+                }
+                if unknown {
+                    console::error(&mut out, "unknown command (try help)");
+                }
             }
         }
-        baro.poll(&mut bus, &cfg, t);
-        baro.update_health(t);
+        let next = i2c.run(&mut [&mut baro as Device<'_, _>]);
         if let Some(mut l) = baro.take_log_line() {
             if console.data_logging_enabled() {
                 out.line(&mut l);
@@ -141,6 +145,21 @@ fn main() {
         if health_timer.ready(t) {
             health.report(&[("baro", *baro.health())], t, &mut out);
         }
-        std::thread::sleep(Duration::from_micros(200));
+        let wait = next
+            .as_us()
+            .saturating_sub(clock().as_us())
+            .clamp(100, 2000);
+        std::thread::sleep(Duration::from_micros(wait));
     }
+}
+
+/// Microseconds since the simulator started.
+fn clock() -> Instant {
+    static START: OnceLock<std::time::Instant> = OnceLock::new();
+    Instant::from_us(
+        START
+            .get_or_init(std::time::Instant::now)
+            .elapsed()
+            .as_micros() as u64,
+    )
 }

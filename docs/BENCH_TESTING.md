@@ -1,5 +1,9 @@
 # Bench testing: one peripheral at a time
 
+Quick checks of one part (seconds, pass/fail): `python tools/test.py <part> --board`,
+see [TESTING.md](TESTING.md). This page is the long version: one peripheral at a time,
+with phases, config changes, live plots and a report you can keep.
+
 Goal: before anything flies, every peripheral has a saved report showing it talks to
 the Teensy, gives plausible data at the configured rate, and reacts correctly when its
 configuration changes. Later, `system` runs everything together.
@@ -69,6 +73,20 @@ any other serial monitor (Arduino IDE, PlatformIO monitor) on that port.
 
 Data right after a config change or `restart` (the "settle" time) isn't checked, so a
 restarting device doesn't drag the numbers down.
+
+### I2C devices
+
+The I2C bench firmwares run the driver through the same I2C manager as the flight
+firmware, so they also log an `i2c` line every second: transactions, errors, worst poll
+time and bus load for that device. `i2c scan` on the console lists every address that
+answers, the quickest "is it wired?" check:
+
+```
+> i2c scan
+#i2c_scan,5012345,0x77
+```
+
+Times in the logs are µs since boot (`t_us`); the CSVs convert them to `t_ms`.
 
 ## What each plan proves
 

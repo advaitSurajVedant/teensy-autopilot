@@ -148,6 +148,16 @@ pub fn dropped_lines() -> u32 {
     })
 }
 
+/// Free space in the output buffer, in bytes.
+pub fn tx_free() -> usize {
+    cortex_m::interrupt::free(|cs| {
+        USB.borrow(cs)
+            .borrow()
+            .as_ref()
+            .map_or(0, |u| TX_SIZE - u.tx.len())
+    })
+}
+
 /// Log output that writes to the USB serial port.
 pub struct UsbLog;
 impl LogOutput for UsbLog {

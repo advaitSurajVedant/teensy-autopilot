@@ -25,36 +25,66 @@ Wiring is in exactly one file: `firmware/src/board.rs`.
 # once: rustup (https://rustup.rs) and
 pip install platformio pyserial matplotlib
 pio run -e flight -t upload             # the autopilot (cargo builds, PlatformIO uploads)
-python tools/bench.py list              # bring-up tests, one peripheral at a time
-python tools/bench.py run baro          # upload, record, change config, check, report
-cargo test -p autopilot                 # unit tests on your PC (no board)
+python tools/test.py                    # every part's tests on your PC (no board)
+python tools/test.py ms5611 --board     # one part's tests on the Teensy, with the real sensor
+python tools/bench.py run baro          # full bring-up: upload, record, change config, check, report
 ```
 
-Bring each peripheral up on its own first (only that sensor plugged in), then run
-`python tools/bench.py run system`. See [docs/BENCH_TESTING.md](docs/BENCH_TESTING.md).
+Every part has its own tests next to its code (`<part>/tests.rs`), run on the PC and on
+the Teensy by the same command: [docs/TESTING.md](docs/TESTING.md). Bring each peripheral
+up on its own first (only that sensor plugged in), then run `python tools/bench.py run
+system`: [docs/BENCH_TESTING.md](docs/BENCH_TESTING.md).
+
+## What runs on the Teensy
+
+`firmware/src/bin/flight.rs` is the program. It has no Arduino-style `loop()`: RTIC runs
+six tasks, each its own loop at its own rate, and the file is just their schedule and
+the data they share. **The main loop is `firmware/src/flight/tasks/control.rs`**: every
+1/`sys.loop_hz` it copies the latest inputs, calls `Autopilot::step()`, writes the servo
+pulses and publishes the result. Every decision is in `Autopilot::step()`
+(`autopilot/src/app/autopilot.rs`), which only wires the stages together:
+
+```
+sensors ─▶ estimation ─▶ vehicle state ──────────┐
+RC ─────▶ modes (events + rule table) ─▶ mode ───┤
+RC ─────▶ sticks ───────────────────────▶ pilot ─┴▶ control ─▶ actuators ─▶ outputs ─▶ µs pulses
+```
+
+`control` is one interface (`Control`): today a control law + a mixer (`Layered`), but a
+single combined algorithm plugs into the same place. `outputs` is servo calibration
+(min/trim/max/reverse, disarmed values) and stays the same whatever the control is.
 
 ## Where things are
 
+Every part is a folder: `mod.rs` (the code, its settings, a top comment saying what it
+does) and `tests.rs` (its tests). [docs/PARTS.md](docs/PARTS.md) lists them all.
+
 ```
 autopilot/                no_std library, no hardware in it (also runs in `cargo test`)
-  src/core/               time, health, params (impl_params!), log lines
-  src/drivers/            one module per peripheral; drivers take embedded-hal I2C / a ByteStream
-  src/messages/           data passed between modules (samples, vehicle state)
-  src/state_machine/      table-driven state machine; flight_rules.rs holds the rules
-  src/algorithms/         estimator, controllers (manual / stabilize / failsafe), PID, mixer
-  src/services/           console, MAVLink telemetry, health reports
-  src/flight_core.rs      the whole control pipeline, no RTOS
-  tests/                  host tests (drivers with fake buses, logic, MAVLink vs C library)
-  examples/               sim_bench_baro: bench firmware simulated on the PC
+  src/app/                the autopilot cycle (autopilot.rs), its config and inputs/outputs
+  src/estimation/ahrs/    the V0 estimator (Estimator trait in estimation/mod.rs)
+  src/modes/              flight states: events.rs, machine.rs, rules.rs (THE rule table)
+  src/control/            Control trait; layered/ (law + mixer), laws/, mixer/, pid/, sticks/
+  src/outputs/            actuator demands -> pulse widths (servo calibration)
+  src/drivers/            one folder per peripheral + i2c/ (the I2C bus manager)
+  src/services/           console/, telemetry/, health_report/
+  src/messages/           data passed between parts (samples, vehicle state)
+  src/core/               time/, health/, params/, log_line/
+  src/testkit/            test helpers: ensure! macros, fakes, Board, the on-board runner
+  src/lib.rs              the parts index + ALL_TESTS (every part's tests)
+  examples/               sim_bench_baro, selftest_host: firmware simulated on the PC
 firmware/                 Teensy-only code
-  src/board.rs            the wiring
-  src/platform/           I2C, UART, USB serial, servo PWM, SD card, clock
-  src/bin/flight.rs       the autopilot: RTIC tasks
-  src/flight/             its settings, device table, log routing, console commands
+  src/bin/flight.rs       THE PROGRAM: task table + shared data (start reading here)
+  src/flight/tasks/       one file per task; control.rs is the main loop
+  src/flight/             settings, devices, logging, console commands, shared-data helpers
   src/bin/bench.rs        the single-peripheral bring-up firmware
-  src/bench/              one block per peripheral (picked with --features bench-<dev>)
+  src/bench/targets/      one file per peripheral (picked with --features bench-<dev>)
+  src/bin/selftest.rs     the on-board test firmware (tools/test.py --board)
+  src/board.rs            the wiring
+  src/platform/           I2C, UART, USB serial, servo PWM, SD card, µs clock
+  build.rs                memory layout per firmware
 scripts/                  PlatformIO -> cargo glue
-tools/                    bench.py (bring-up + reports), sim_pty.py
+tools/                    test.py (run any part's tests), bench.py (bring-up + reports), sim_pty.py
 ```
 
 ## Common changes
@@ -63,25 +93,32 @@ tools/                    bench.py (bring-up + reports), sim_pty.py
 |---|---|
 | a pin | `firmware/src/board.rs` |
 | a setting (rates, gains, channel mapping) | nothing: `set <name> <value>` on the USB console or from a ground station, then `save` (PARAMS.TXT on the SD card) |
-| a default setting | the module's `Config` struct (e.g. `Ms5611Config` in `autopilot/src/drivers/ms5611.rs`) |
-| when the vehicle arms / fails safe | `autopilot/src/state_machine/flight_rules.rs` (one row per transition) |
+| a default setting | the part's `Config` struct (e.g. `Ms5611Config` in `autopilot/src/drivers/ms5611/mod.rs`) |
+| when the vehicle arms / fails safe | `autopilot/src/modes/rules.rs` (one row per transition) |
 | which surface a channel drives | `outN.func` parameters (aileron, elevator, throttle, rudder, elevons, V-tail, RC passthrough) |
-| the control law | add a `Controller` in `autopilot/src/algorithms/`, point a state at it in `flight_rules.rs` |
-| the estimator | implement `Estimator` (`autopilot/src/algorithms/estimator.rs`), swap it in `autopilot/src/flight_core.rs` |
+| servo travel / reverse / disarmed value | `outN.min/trim/max/rev/disarm` parameters |
+| a control law | `autopilot/src/control/laws/` (+ a `ControlMode` and a state pointing at it in `rules.rs`) |
+| the whole control (e.g. one combined algorithm) | implement `Control`, change `FlightControl` in `autopilot/src/app/autopilot.rs` |
+| the estimator | implement `Estimator`, change `FlightEstimator` in `autopilot/src/app/autopilot.rs` |
+| a task's rate or priority | `firmware/src/bin/flight.rs` (priority) and the task's file (rate) |
 | add a peripheral | [docs/ADDING_A_PERIPHERAL.md](docs/ADDING_A_PERIPHERAL.md) |
+| anything | then run its tests: `python tools/test.py <part>` (and `--board`) |
 
 More: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Why C++ is the primary branch for V0:
 `docs/RUST_VS_CPP.md` on the `cpp-freertos/v1` branch.
 
 ## Status
 
-Builds for the Teensy 4.1 (flight + all 8 bench firmwares, `thumbv7em-none-eabihf`) and
-passes the host tests (`cargo test -p autopilot`, 34 tests, including MAVLink frames
-checked byte for byte against the official C library). The bench tool passes end to end
-against the simulated baro. **It has not run on hardware yet.** The hardware layer
-(`firmware/src/platform/`) is the least proven part: bring each peripheral up with
-`tools/bench.py` before trusting the flight firmware. The Stabilize controller's gains
-are placeholders; tune them on the bench before flying.
+Builds for the Teensy 4.1 (flight, selftest and all 8 bench firmwares,
+`thumbv7em-none-eabihf`). 105 tests pass on the PC (`python tools/test.py`), including
+MAVLink frames checked byte for byte against the official C library and every hardware
+test tried against a fake chip. The same tests, plus 11 hardware tests, run on the Teensy
+with `python tools/test.py --board`; the bench tool and the board test flow pass end to
+end against simulated boards. **None of it has run on hardware yet.** The hardware layer
+(`firmware/src/platform/`) is the least proven part: run `python tools/test.py --board`
+and bring each peripheral up with `tools/bench.py` before trusting the flight firmware.
+The Stabilize controller's gains are placeholders; tune them on the bench before flying.
 
-Known gaps vs the C++ branch: no PWM loopback measurement in `bench_pwm`, SD runs over
+Known gaps vs the C++ branch: no PWM loopback measurement in `bench_pwm` (the selftest's
+`platform/servo_pwm` test measures pulses from inside the chip instead), SD runs over
 bit-banged SPI (slower than the C++ SDIO driver), no `tasks` stack report.

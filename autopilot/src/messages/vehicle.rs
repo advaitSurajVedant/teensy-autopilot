@@ -1,12 +1,12 @@
-//! Data passed between the estimator, controllers, mixer and telemetry.
-use crate::core::LogLine;
+//! Data passed between the estimator, control and telemetry.
+use crate::core::{Instant, LogLine};
 
 const RAD_TO_DEG: f32 = 57.29578;
 
 /// Best estimate of the vehicle's state. Angles in radians, rates in rad/s.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct VehicleState {
-    pub t_ms: u32,
+    pub t: Instant,
     pub roll: f32,
     pub pitch: f32,
     pub yaw: f32,
@@ -33,7 +33,7 @@ impl VehicleState {
         "roll_deg,pitch_deg,yaw_deg,p_dps,q_dps,r_dps,alt_m,airspeed_mps,att_ok,alt_ok,air_ok,gps_ok";
 
     pub fn log(&self) -> LogLine {
-        let mut l = LogLine::start(Self::STREAM, self.t_ms);
+        let mut l = LogLine::start(Self::STREAM, self.t);
         l.f(self.roll * RAD_TO_DEG, 2)
             .f(self.pitch * RAD_TO_DEG, 2)
             .f(self.yaw * RAD_TO_DEG, 2);
@@ -61,9 +61,10 @@ pub struct PilotInput {
     pub valid: bool,
 }
 
-/// What a controller asks of the airframe, normalized like [`PilotInput`].
+/// Roll/pitch/yaw/throttle demand, normalized like [`PilotInput`]. The output of
+/// a control law in a layered controller, the input of its mixer.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct ControlOutput {
+pub struct AxisCommand {
     pub roll: f32,
     pub pitch: f32,
     pub yaw: f32,
@@ -73,10 +74,11 @@ pub struct ControlOutput {
 /// Published by the control task for telemetry and logging.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ControlStatus {
-    pub t_ms: u32,
+    pub t: Instant,
     pub state: u8,
     pub armed: bool,
-    pub out: ControlOutput,
+    /// Axis demand, if the active control has one (a layered one does).
+    pub cmd: AxisCommand,
     pub loop_us: u32,
     pub missed: u32,
 }
@@ -87,13 +89,13 @@ impl ControlStatus {
         "state,armed,roll_cmd,pitch_cmd,yaw_cmd,thr_cmd,loop_us,missed";
 
     pub fn log(&self, state_name: &str) -> LogLine {
-        let mut l = LogLine::start(Self::STREAM, self.t_ms);
+        let mut l = LogLine::start(Self::STREAM, self.t);
         l.s(state_name)
             .b(self.armed)
-            .f(self.out.roll, 3)
-            .f(self.out.pitch, 3)
-            .f(self.out.yaw, 3);
-        l.f(self.out.throttle, 3).u(self.loop_us).u(self.missed);
+            .f(self.cmd.roll, 3)
+            .f(self.cmd.pitch, 3)
+            .f(self.cmd.yaw, 3);
+        l.f(self.cmd.throttle, 3).u(self.loop_us).u(self.missed);
         l
     }
 }
