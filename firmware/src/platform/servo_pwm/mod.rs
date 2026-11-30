@@ -19,6 +19,7 @@ pub struct ServoPwm {
     pins: [Output; CHANNELS],
     pit: Pit,
     pub frames: FrameScheduler,
+    next_edge_us: u64,
 }
 
 impl ServoPwm {
@@ -33,15 +34,26 @@ impl ServoPwm {
             pins,
             pit,
             frames: FrameScheduler::new(rate_hz),
+            next_edge_us: super::clock::now_us(),
         };
         s.schedule(1000);
         s
     }
 
     fn schedule(&mut self, us: u32) {
+        // Keep absolute edge deadlines. Restarting a full relative delay after
+        // the GPIO and PIT register accesses added ~17 us to every interval
+        // on hardware (PERCLK runs at 1 MHz).
+        self.next_edge_us += us as u64;
         self.pit.disable(CH);
+        let now = super::clock::now_us();
+        if self.next_edge_us <= now {
+            self.next_edge_us = now + 2;
+        }
+        let remaining = (self.next_edge_us - now) as u32;
         self.pit
-            .set_load_timer_value(CH, us.max(2) * TICKS_PER_US - 1);
+            // HAL accepts a tick count and already subtracts one for LDVAL.
+            .set_load_timer_value(CH, remaining.max(2) * TICKS_PER_US);
         self.pit.enable(CH);
     }
 

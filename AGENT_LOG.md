@@ -68,3 +68,9 @@ Agents (Codex, Gemini) append here as they work; see AGENTS.md. Newest session a
 - All ten environments also built with the RTIC ownership fix:
   bench_results/setup/build-startup-all.log. USB endpoint fix verified in selftest;
   remaining environments will be rebuilt before their hardware runs.
+- d1762de fixes RTIC peripheral ownership, USB bulk endpoint setup, and Windows COM-open race. Step 2 PASS: 80/80 logic cases on Teensy, report bench_results/selftest/20261129-235108/. app/hundred_cycles: 0.03 ms (see report.json for exact microseconds). Running clock and PWM next using the already-uploaded selftest.
+- Step 3 initially FAIL: GPT time was 24x slow (DWT measured 239995 us while GPT reported 10000); PWM appeared 42 us. BSP PERCLK is already 1 MHz. Fixed GPT divider to derive from PERCLK_FREQUENCY. All 3 clock tests now PASS: bench_results/selftest/20261129-235208/.
+- Reran all 80 logic tests with corrected clock: PASS, bench_results/selftest/20261129-235218/. app/hundred_cycles is 600 us (the earlier 25 us was invalid due to the clock bug).
+- PWM still FAIL after clock correction: 1017 us vs 1000 +/-10, repeated in bench_results/selftest/20261129-235217/ and 20261129-235250/. Relative PIT reload adds register/handler time every edge; switched to absolute edge deadlines and removed a duplicate LDVAL subtraction (HAL already subtracts one). Hardware rerun underway.
+- Windows CP1252 stdout crashed when printing the failed approximately-equal assertion before reports could be saved. test.py and bench.py now escape unrepresentable console characters; report content remains UTF-8.
+- PWM PASS with unchanged 10 us width / 50 us period tolerances: bench_results/selftest/20261129-235423/. Proceeding to step 4.

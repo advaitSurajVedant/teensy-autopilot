@@ -304,4 +304,7 @@ def main():
 
 
 if __name__ == "__main__":
+    # Windows redirected stdout may be CP1252; a diagnostic containing e.g. ≈
+    # must not crash the runner before it saves the UTF-8 report.
+    sys.stdout.reconfigure(errors="backslashreplace")
     sys.exit(main() or 0)
