@@ -4,7 +4,7 @@ Agents (Codex, Gemini) append here as they work; see AGENTS.md. Newest session a
 
 ## Status
 
-- Working offline on `agent/bringup`; hardware paused, no uploads. 116 current PC tests PASS. Prior hardware checkpoint: 85 logic cases, clock/PWM, barometer and GPS PASS.
+- Working on `agent/bringup`; hardware resumed by Advait. 116 current PC tests PASS. Current hardware: 90 logic cases, all five platform checks, IMU/range/barometer/GPS selftests PASS.
 - Two requested selftest uploads each took 2 attempts and answered #hello on COM4.
   Every upload path retries automatically (3 total attempts).
 - Fixed startup/USB, clock/PWM timing, I2C recovery/scanning, BNO085 oversized
@@ -16,7 +16,7 @@ Agents (Codex, Gemini) append here as they work; see AGENTS.md. Newest session a
 
 ## Needs Advait
 
-- Hardware work paused at Advait's request while the board is unplugged. No uploads or serial tests until he resumes it. Offline Rust fixes require board verification later.
+- Hardware work resumed by Advait; verifying offline fixes now.
 - C++ proves IMU streaming and range measurements on the existing wiring; the previous rewire requests are superseded. A known-distance target and physical motion are still needed for accuracy/axis checks.
 - No SD card in Teensy; actual card read/write remains pending. Airspeed and radio remain absent.
 
@@ -267,3 +267,8 @@ Agents (Codex, Gemini) append here as they work; see AGENTS.md. Newest session a
 - Implemented I2C timing/pad parity with successful C++ Wire: 24 MHz root, explicit 100/400 kHz timing/filter/bus-idle values, ~15 ms clock-stretch timeout, explicit pull-up/hysteresis/drive. HAL FIFO polling remains unchanged. Candidate is BUILD-verified only, not hardware-proven. Added platform/i2c register readback selftest for the next session.
 - All ten builds passed before final boot-mask change; rerunning after that change. Upload helper tests PASS 4/4. No safety defaults or arming rules changed.
 - Final offline validation PASS: all 116 PC tests, 4 upload-helper tests, and all ten Rust environments after the boot-mask fix. Build evidence: bench_results/setup/rust-offline-build-final.log. New platform/i2c readback test compiles but has not run on hardware. Logic fixes checkpointed in 5c3efd6; final platform/boot-status checkpoint follows. Hardware remains paused; next actions are in docs/CPP_RUST_COMPARISON.md.
+
+## 2026-11-30 - Codex: resumed hardware verification
+
+- User reconnected Teensy and authorized continuing development. Testing Rust checkpoint 9775577, first selftest logic/platform then connected sensors.
+- Selftest uploaded on attempt 2 and answered hello. All 90 logic cases PASS, app/hundred_cycles 600 us: selftest/20261130-124847. Platform 5/5 PASS including actual I2C timing readback, clock and PWM: 124854. Barometer 5/5: 124855; IMU 9/9: 124856; range 7/7: 124858; GPS 6/6: 124900. Offline fixes collectively restore Rust IMU/range operation on existing wiring; individual timing contributions are not isolated yet.

@@ -7,7 +7,7 @@ Advait, write it under "Needs Advait" in `AGENT_LOG.md` and move on to other wor
 
 ## Current session override
 
-Advait paused hardware work on 2026-11-30 to unplug the Teensy. Continue offline Rust work on `agent/bringup`; do not upload or open serial until he resumes hardware work. C++ comparison is preserved on `codex/cpp-hardware-comparison`. Follow `docs/CPP_RUST_COMPARISON.md` for the evidence and next verification steps.
+Advait reconnected the Teensy and resumed hardware work on 2026-11-30. Continue Rust development and board testing on `agent/bringup`. C++ comparison is preserved on `codex/cpp-hardware-comparison`. Follow `docs/CPP_RUST_COMPARISON.md` for the evidence and next verification steps.
 
 ## The project
 

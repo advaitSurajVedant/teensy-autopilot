@@ -17,11 +17,11 @@ DETAILS = {
     "baro": ("MS5611 barometer", "I2C 0x77 | SDA 18 | SCL 19 | 3.3 V + GND",
              "Stationary room-pressure check; no reference calibration or altitude-motion test.", "baro", "pressure_pa", "Pressure (Pa)"),
     "imu": ("BNO085 IMU", "I2C 0x4A | SDA 18 | SCL 19 | STEMMA QT",
-            "Arbitration errors remain. Orientation accuracy and motion response are unverified.", "imu", "qw", "Quaternion w"),
+            "Stationary rate/quaternion checks only; orientation accuracy and motion response are unverified.", "imu", "qw", "Quaternion w"),
     "range": ("VL53L1X rangefinder", "I2C 0x29 | SDA 18 | SCL 19 | XSHUT 32",
-              "No acknowledgement observed. Distance and configuration behavior are unverified.", "range", "distance_mm", "Distance (mm)"),
+              "Configuration and reported ranges shown below; calibrated accuracy requires a known target.", "range", "distance_mm", "Distance (mm)"),
     "system": ("Integrated flight firmware", "Disarmed outputs: motor 1000 us | surfaces 1500 us",
-               "Not flight-ready: IMU/range unresolved; airspeed/radio absent; GPS has no fix.", "pwm", "ch3", "Throttle pulse (us)"),
+               "Not flight-ready: airspeed/radio absent; satellite fix and navigation accuracy not verified.", "pwm", "ch3", "Throttle pulse (us)"),
 }
 
 
