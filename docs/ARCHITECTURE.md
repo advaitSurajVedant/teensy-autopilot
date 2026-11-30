@@ -23,7 +23,7 @@ once, then six tasks each loop forever at their own rate. Higher priority preemp
 | sensors | 2 | when an I2C device is due | I2C bus + 4 devices | `flight/tasks/sensors.rs` |
 | radio | 2 | every 2 ms | ELRS UART, telemetry | `flight/tasks/radio.rs` |
 | gps | 2 | every 10 ms | GPS UART | `flight/tasks/gps.rs` |
-| console | 1 | every 5 ms | USB console, log output, health | `flight/tasks/console.rs` |
+| console | 2 | every 5 ms | USB console, log output, health | `flight/tasks/console.rs` |
 | sd | 1 | every 20 ms | SD card | `flight/tasks/sd.rs` |
 
 Task files only schedule and move data: wait, copy shared data in, call the autopilot

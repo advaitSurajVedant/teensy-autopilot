@@ -109,14 +109,16 @@ More: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Why C++ is the primary branc
 
 ## Status
 
-Builds for the Teensy 4.1 (flight, selftest and all 8 bench firmwares,
-`thumbv7em-none-eabihf`). 105 tests pass on the PC (`python tools/test.py`), including
-MAVLink frames checked byte for byte against the official C library and every hardware
-test tried against a fake chip. The same tests, plus 11 hardware tests, run on the Teensy
-with `python tools/test.py --board`; the bench tool and the board test flow pass end to
-end against simulated boards. **None of it has run on hardware yet.** The hardware layer
-(`firmware/src/platform/`) is the least proven part: run `python tools/test.py --board`
-and bring each peripheral up with `tools/bench.py` before trusting the flight firmware.
+All ten Teensy firmware environments build. 110 tests pass on the Windows PC,
+and 84 logic cases pass unchanged on the Teensy. Hardware clock and PWM tests
+pass; the barometer passes its selftest and full bench. USB startup/reboot, I2C
+recovery, and bounded sensor/SD startup have been exercised on the board.
+
+Bring-up is incomplete: BNO085 I2C transfers still lose arbitration, VL53L1X does
+not acknowledge, and GPS wiring must move to Serial1 (GPS TX -> pin 0, RX -> pin 1).
+Airspeed and radio are not connected. Flight stays in preflight with the motor
+output at 1000 us and surfaces at 1500 us. See `AGENT_LOG.md` for measured results,
+report locations and the remaining hardware checks. This is not flight-ready.
 The Stabilize controller's gains are placeholders; tune them on the bench before flying.
 
 Known gaps vs the C++ branch: no PWM loopback measurement in `bench_pwm` (the selftest's

@@ -194,3 +194,27 @@ The selftest firmware's console can also be used by hand (any serial monitor, 11
   python tools/test.py control --board --no-upload --port /dev/pts/N
   ```
 - `tools/sim_pty.py` + `examples/sim_bench_baro.rs` do the same for the bench tool.
+
+## Hardware bring-up findings (2026-11-30)
+
+- RTIC already owns peripheral instances: pass `cx.device` into board setup.
+  Taking BSP instances a second time panics before USB starts.
+- USB enumeration alone is not a successful boot check. The imxrt-usbd bulk
+  endpoints need `bus.configure()` when the device enters Configured; verify a
+  serial `hello` response after upload. Windows may briefly advertise a stale COM port.
+- BSP PERCLK is 1 MHz, not 24 MHz. Clock tests compare GPT against DWT. PWM edges
+  use absolute deadlines so interrupt/reload overhead does not accumulate.
+- I2C scans use address-only writes. Byte reads can consume sensor packets.
+  Recovery resets LPI2C while preserving its timings and waits for bus idle.
+- BNO085's 276-byte startup advertisement must be drained, even though it exceeds
+  the report buffer. Reads use 28 payload bytes plus the repeated SHTP header.
+  This fixes packet handling, but arbitration errors persist on the actual board.
+  [Adafruit documents BNO085 / i.MX RT10xx I2C timing limitations](https://learn.adafruit.com/i2c-addresses/troublesome-chips).
+- VL53L1X calibration polls with a 500 ms deadline instead of calling ULD's
+  unbounded data-ready loop. The hardware still needs to acknowledge at 0x29.
+- SD acquisition has a two-second deadline. The console runs above the SD task
+  so an absent card cannot stall diagnostics for tens of seconds.
+- `--auto` records the initial still/system phases. Physical target placement and
+  rotation phases still require an operator; skipped phases are not verification.
+- GPS uses Serial1: module TX -> Teensy 0, module RX -> Teensy 1, common ground.
+  Pins 7/8 belong to the future radio and are not the GPS input.

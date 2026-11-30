@@ -9,7 +9,7 @@ Agents (Codex, Gemini) append here as they work; see AGENTS.md. Newest session a
 - Upload retries committed (3d179d8); isolated simulation clocks (4a47447), 106 PC tests pass.
 - Startup and USB data-endpoint faults fixed and confirmed: two successive
   selftest uploads each took 2 attempts and each answered #hello on COM4.
-- Steps 0-3 complete: builds, 109 PC tests, 80 on-board logic cases, clock and PWM.
+- Steps 0-3 complete: builds, 110 PC tests, 80 on-board logic cases, clock and PWM.
 - Step 4 in progress: barometer selftest and full bench PASS. I2C scan/recovery
   fixed. IMU has an oversized-packet fix but still has hardware arbitration errors;
   range and GPS selftests have not yet passed.
@@ -21,6 +21,14 @@ Agents (Codex, Gemini) append here as they work; see AGENTS.md. Newest session a
   arbitration. Check short SDA18/SCL19 wiring, common ground and external pull-ups;
   if sound, investigate the documented BNO085 / i.MX RT10xx I2C timing incompatibility
   with a logic analyzer or plan an SPI connection. Do not treat this as flight-ready.
+
+- Range: no ACK at 0x29 after XSHUT release. Check VIN/3.3 V and GND, SDA -> 18,
+  SCL -> 19, XSHUT -> 32; measure XSHUT high after reset. Confirm module is VL53L1X.
+  Once it answers, provide a flat target about 30 cm away for the target bench phase.
+- GPS wiring mismatch CONFIRMED by Advait: GPS RX is on Teensy 7 and GPS TX on 8.
+  Firmware uses Serial1: move GPS TX -> Teensy 0 (RX1), GPS RX -> Teensy 1 (TX1).
+  Keep 3.3 V and common GND. Pins 7/8 are reserved for the future radio.
+  Rerun GPS selftest and bench after rewiring; no firmware pin remap made.
 
 ## Sessions
 
@@ -149,3 +157,28 @@ Agents (Codex, Gemini) append here as they work; see AGENTS.md. Newest session a
   into register setup and polled calibration with 500 ms timeout; all 110 PC tests
   PASS (pc-range-after.log). Board calibration regression PASS; real device still
   does not acknowledge. No test limits changed.
+
+- Advait confirmed GPS is powered at 3.3 V with GPS RX on pin 7 and TX on 8: this
+  differs from expected TX -> 0 / RX -> 1 and explains absent GPS input. Told him
+  the expected wiring. Range XSHUT32, VIN3.3V/GND and shared IMU I2C bus match
+  the intended wiring; still need continuity/voltage/address checks for range.
+- 6f2b590 commits bounded range calibration. Latest board run:
+  bench_results/selftest/20261130-111741/ (4 logic PASS; missing range FAIL).
+- All 84 updated board logic cases PASS: bench_results/selftest/20261130-111827/;
+  app/hundred_cycles 590 us. All ten firmware environments rebuilt successfully:
+  bench_results/setup/build-final-all.log.
+- Flight first appeared to fail boot: no USB within the host discovery timeout
+  (bench_results/setup/bench-system.log). It eventually enumerated; SD acquisition
+  retries were taking tens of seconds and its equal-priority task starved console.
+  Initial system report had no parsed data: bench_results/system/20261130-112001/.
+- Bounded SD acquisition to 2 s with a real-clock SPI deadline, and raised console
+  priority above SD. Upload succeeded on attempt 2, USB now answers promptly.
+  System report bench_results/system/20261130-112110/: 10/17, failures from IMU,
+  unwired airspeed and remaining preflight; baro ~90 Hz, 0 errors; estimator 20 Hz.
+- One-minute flight validation: bench_results/system/20261130-flight-minute/.
+  5999 control records over 59.98 s (100 Hz), max computation 8 us, missed counter
+  unchanged at 1 throughout. Armed always 0, throttle always 1000 us, surface1
+  always 1500 us. Console arm request explicitly refused (console arming disabled);
+  no arming settings changed. Initial defaults restored after rate measurement.
+- User now requests GPS on pins 7/8 because wires cannot reach 0/1. Implementing
+  this next, with TX/RX crossing explained; future radio will move to Serial1.

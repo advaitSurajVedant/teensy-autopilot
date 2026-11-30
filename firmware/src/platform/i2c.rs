@@ -1,6 +1,6 @@
 //! The sensor I2C bus (LPI2C1, pins 18/19) with two safety additions:
 //! * a pin-low timeout, so a sensor holding SCL/SDA low makes the transfer fail
-//!   (~40 ms) instead of hanging the task forever;
+//!   (~131 ms at the BSP's 8 MHz clock) instead of hanging the task forever;
 //! * recovery after an error (FIFO flush, controller reset), so one bad
 //!   transfer doesn't poison the next one.
 
@@ -11,7 +11,7 @@ const LPI2C1_BASE: usize = 0x403F_0000;
 const MCR: usize = 0x10;
 const MCFGR3: usize = 0x2C;
 const MCR_MEN: u32 = 1 << 0;
-/// PINLOW is 12 bits, in units of 256 functional-clock cycles: 4095 * 256 / 24 MHz ~= 44 ms.
+/// PINLOW is 12 bits, in units of 256 functional-clock cycles: 4095 * 256 / 8 MHz ~= 131 ms.
 const PINLOW_MAX: u32 = 0xFFF << 8;
 
 pub struct SensorBus {

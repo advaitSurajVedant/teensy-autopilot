@@ -163,7 +163,7 @@ mod app {
         #[task(shared = [settings, sensors, health, requests, logs], local = [gps_uart], priority = 2)]
         async fn gps(cx: gps::Context);
 
-        #[task(shared = [settings, events, vehicle, health, requests, logs], priority = 1)]
+        #[task(shared = [settings, events, vehicle, health, requests, logs], priority = 2)]
         async fn console_task(cx: console_task::Context);
 
         #[task(shared = [settings, requests, logs], local = [sd, boot_report, boot_applied], priority = 1)]

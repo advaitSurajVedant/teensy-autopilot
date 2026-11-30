@@ -6,7 +6,6 @@
 //!
 //! Same files as the C++ branch: LOGnnnn.CSV per boot, PARAMS.TXT for settings.
 
-use core::convert::Infallible;
 use core::fmt::Write as _;
 
 use autopilot::core::params::Params;
@@ -33,6 +32,13 @@ pub struct SdPins {
 pub struct BitBangSpi {
     pins: SdPins,
     half_period_cycles: u32,
+    init_deadline: Option<Instant>,
+}
+
+#[derive(Debug)]
+pub struct InitTimeout;
+impl embedded_hal::spi::Error for InitTimeout {
+    fn kind(&self) -> embedded_hal::spi::ErrorKind { embedded_hal::spi::ErrorKind::Other }
 }
 
 const SLOW_HALF_PERIOD: u32 = 750; // ~400 kHz at 600 MHz, for card initialization
@@ -45,11 +51,13 @@ impl BitBangSpi {
         Self {
             pins,
             half_period_cycles: SLOW_HALF_PERIOD,
+            init_deadline: None,
         }
     }
 
     /// 80 clocks with CS high: puts the card into SPI mode.
     pub fn wake_card(&mut self) {
+        self.init_deadline = Some(clock::now() + Duration::from_secs(2));
         self.half_period_cycles = SLOW_HALF_PERIOD;
         self.pins.cs.set();
         for _ in 0..10 {
@@ -58,6 +66,7 @@ impl BitBangSpi {
     }
 
     pub fn set_fast(&mut self) {
+        self.init_deadline = None;
         self.half_period_cycles = 0; // as fast as the GPIO block toggles
     }
 
@@ -80,11 +89,18 @@ impl BitBangSpi {
 }
 
 impl ErrorType for BitBangSpi {
-    type Error = Infallible;
+    type Error = InitTimeout;
 }
 
 impl SpiDevice for BitBangSpi {
-    fn transaction(&mut self, operations: &mut [Operation<'_, u8>]) -> Result<(), Infallible> {
+    fn transaction(&mut self, operations: &mut [Operation<'_, u8>]) -> Result<(), InitTimeout> {
+        // The library's nested retry counts assume fast SPI. On this GPIO bus,
+        // an absent card delayed USB startup and starved the console for tens
+        // of seconds. Bound acquisition by real time, including all retries.
+        if self.init_deadline.is_some_and(|deadline| clock::now() >= deadline) {
+            self.pins.cs.set();
+            return Err(InitTimeout);
+        }
         self.pins.cs.clear();
         for op in operations {
             match op {

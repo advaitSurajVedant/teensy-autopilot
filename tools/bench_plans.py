@@ -347,13 +347,12 @@ def system_checks(c):
 SYSTEM = Plan(
     "flight", "system", "Integrated flight firmware, all peripherals",
     [
-        ("prompt", "PROPELLERS OFF. Everything connected, board flat and still."),
         ("phase", "run", 20, "Hands off. All sensors should be 'ok' at their rates."),
         ("cmd", "status"), ("cmd", "state"),
         ("phase", "end", 2, "Done."),
     ],
     system_checks, "everything connected; props off",
-    setup=["Every peripheral wired as in its own bench test", "PROPELLERS OFF"],
+    setup=["Every peripheral wired as in its own bench test", "PROPELLERS OFF; board flat and still"],
     plots=[("Attitude estimate", "est", ["roll_deg", "pitch_deg"]),
            ("Altitude / airspeed", "est", ["alt_m", "airspeed_mps"]),
            ("Throttle / ch1 (us)", "pwm", ["ch1", "ch3"])],
