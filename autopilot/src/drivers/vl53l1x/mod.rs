@@ -60,6 +60,8 @@ impl<B: I2c> embedded_hal_02::blocking::i2c::WriteRead for Eh02<'_, B> {
 }
 
 const RESET_HOLD: Duration = Duration::from_ms(10);
+// Match the working Pololu initialization: allow boot before probing I2C.
+const BOOT_SETTLE: Duration = Duration::from_ms(5);
 const BOOT_TIMEOUT: Duration = Duration::from_ms(100);
 const BOOT_CHECK: Duration = Duration::from_ms(2);
 const CALIBRATION_TIMEOUT: Duration = Duration::from_ms(500);
@@ -171,6 +173,7 @@ impl<P: OutputPin> Vl53l1x<P> {
                 let _ = self.xshut.set_high(); // release reset
                 self.step = Step::Boot;
                 self.boot_started = now;
+                self.next = now + BOOT_SETTLE;
             }
             Step::Boot => {
                 let booted = VL53L1X::new(Eh02(bus), DEFAULT_ADDRESS)

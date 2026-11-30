@@ -12,21 +12,14 @@ Agents (Codex, Gemini) append here as they work; see AGENTS.md. Newest session a
   packets, range calibration hangs, and SD startup/console starvation.
 - Flight runs at 100 Hz, stayed unarmed/preflight for a minute, throttle 1000 us,
   surfaces 1500 us. Integrated bench still FAIL due to missing/unhealthy sensors.
-- IMU and range need hardware follow-up below. GPS now works on pins 7/8
+- C++ comparison now proves both IMU and range can stream on this wiring. Rust fixes are being developed offline; see the comparison plan. GPS works on pins 7/8
   after swapping its signals; all ten builds pass with updated IRQ maps and docs.
 
 ## Needs Advait
 
-- IMU: BNO085 acknowledges 0x4A and sends its boot packets, but LPI2C loses
-  arbitration. Check short SDA18/SCL19 wiring, common ground and external pull-ups;
-  if sound, investigate the documented BNO085 / i.MX RT10xx I2C timing incompatibility
-  with a logic analyzer or plan an SPI connection. Do not treat this as flight-ready.
-
-- Range: no ACK at 0x29 after XSHUT release. Check VIN/3.3 V and GND, SDA -> 18,
-  SCL -> 19, XSHUT -> 32; measure XSHUT high after reset. Confirm module is VL53L1X.
-  Once it answers, provide a flat target about 30 cm away for the target bench phase.
-- No SD card in Teensy during these runs (Advait says card is in RadioMaster Pocket).
-  SD absence handling is verified; actual card read/write testing remains pending.
+- Hardware work paused at Advait's request while the board is unplugged. No uploads or serial tests until he resumes it. Offline Rust fixes require board verification later.
+- C++ proves IMU streaming and range measurements on the existing wiring; the previous rewire requests are superseded. A known-distance target and physical motion are still needed for accuracy/axis checks.
+- No SD card in Teensy; actual card read/write remains pending. Airspeed and radio remain absent.
 
 ## Sessions
 
@@ -262,3 +255,12 @@ Agents (Codex, Gemini) append here as they work; see AGENTS.md. Newest session a
   compare hardware behavior. Checkpointing all Rust work and reports first, then
   creating a working branch based on cpp-freertos/v1. The original C++ branch will
   be preserved; this request supersedes the earlier Rust-only branch restriction.
+
+## 2026-11-30 12:00 EST - Codex: offline Rust comparison
+
+- User paused hardware work to unplug; all board commands stopped. Back on agent/bringup. C++ work saved as 661abf3 and 1c24a51 on codex/cpp-hardware-comparison; no original branch modified.
+- C++ IMU full bench PASS 13/13 (imu/20261130-115217); sweep sustained 49.92/99.84/199.55 Hz, but mode switch doubled stream rate. Fixed in C++, build/35 host tests pass; board rerun pending.
+- C++ range returns valid ~1.3 m measurements (range/20261130-115456), unlike Rust's no-ACK result. Overall bench FAIL: no 30 cm target phase, slow phase 5.42 Hz instead of 10. Range sweep interrupted by disconnect; cannot confirm restoration to defaults. Flight C++ build PASS; GPS/baro batch build interrupted.
+- Offline priorities: reproduce/fix Rust mode switching; match the successful Wire clock/pad/timing setup as an explicitly unverified platform candidate; improve range reset/boot scheduling and diagnostics with fakes. Preserve safety defaults and all original hardware assertions.
+- Four new fake regressions FAILED before the fix (111 old tests passed): inactive report not disabled, old-mode quaternion published, gyro-only traffic masking orientation loss, I2C probe before boot settling. All 115 PC tests PASS after fixes. Logs: bench_results/setup/rust-offline-before.log and rust-offline-fixed.log.
+- Range now waits 5 ms after XSHUT release before the first probe, matching Pololu; this removes a demonstrated early-access defect but is NOT yet proven to explain the hardware no-ACK failure. Existing bounded calibration and missing-device tests remain intact.

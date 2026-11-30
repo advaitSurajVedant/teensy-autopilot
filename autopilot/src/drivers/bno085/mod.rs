@@ -128,7 +128,13 @@ impl Bno085 {
         } else {
             shtp::ROTATION_VECTOR
         };
-        self.send(
+        let inactive = if self.config.game_rotation != 0 {
+            shtp::ROTATION_VECTOR
+        } else {
+            shtp::GAME_ROTATION_VECTOR
+        };
+        // SH-2 keeps enabled reports alive across configuration changes.
+        self.send(bus, CHANNEL_CONTROL, &shtp::set_feature(inactive, 0)) && self.send(
             bus,
             CHANNEL_CONTROL,
             &shtp::set_feature(rotation, interval_us),
@@ -251,15 +257,18 @@ impl Bno085 {
 
     fn handle_reports(&mut self, payload: &[u8], now: Instant) {
         for report in shtp::Reports::new(payload) {
-            self.last_report = now;
             match report {
                 Report::Gyro { x, y, z } => self.gyro = [x, y, z],
-                Report::Rotation { w, x, y, z, status } => {
+                Report::Rotation { w, x, y, z, status, game } => {
+                    if game != (self.config.game_rotation != 0) {
+                        continue; // old-mode samples may already be queued
+                    }
                     let norm2 = w * w + x * x + y * y + z * z;
                     if !(0.81..1.21).contains(&norm2) {
                         self.health.error(10);
                         continue;
                     }
+                    self.last_report = now; // gyro/invalid/old-mode traffic is not orientation
                     let s = ImuSample {
                         t: now,
                         qw: w,

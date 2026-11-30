@@ -52,6 +52,7 @@ fn report_len(id: u8) -> Option<usize> {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Report {
     Rotation {
+        game: bool,
         w: f32,
         x: f32,
         y: f32,
@@ -95,6 +96,7 @@ impl Iterator for Reports<'_> {
             return Some(match id {
                 BASE_TIMESTAMP | TIMESTAMP_REBASE => continue,
                 ROTATION_VECTOR | GAME_ROTATION_VECTOR => Report::Rotation {
+                    game: id == GAME_ROTATION_VECTOR,
                     x: q(r, 4, 14),
                     y: q(r, 6, 14),
                     z: q(r, 8, 14),

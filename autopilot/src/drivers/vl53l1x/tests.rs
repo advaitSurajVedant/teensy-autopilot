@@ -8,6 +8,7 @@ use crate::testkit::board::run_i2c;
 use crate::testkit::prelude::*;
 
 crate::cases!("drivers/vl53l1x":
+    waits_after_reset_release_before_i2c,
     boots_configures_and_measures,
     missing_sensor_faults_and_retries,
     calibration_yields_and_times_out,
@@ -40,7 +41,7 @@ fn calibration_yields_and_times_out() -> TestResult {
     let mut dev = Vl53l1x::new(FakePin(&pin));
     dev.begin(ms(0));
     dev.poll(&mut bus, ms(10)); // release reset
-    dev.poll(&mut bus, ms(12)); // boot and begin calibration
+    dev.poll(&mut bus, ms(15)); // boot and begin calibration
     ensure!(reads.get() <= 1, "initialization busy-waits for data ready");
     dev.poll(&mut bus, ms(20));
     dev.poll(&mut bus, ms(600));
@@ -155,4 +156,19 @@ fn measures_a_distance(board: &mut Board) -> TestResult {
 fn board_test_passes_on_a_fake_chip() -> TestResult {
     let mut chip = Chip::new(500);
     simulate(|addr, w, r| chip.handle(addr, w, r)).run(measures_a_distance)
+}
+
+fn waits_after_reset_release_before_i2c() -> TestResult {
+    let reads = Cell::new(0);
+    let mut bus = FakeI2c::new(|_, _, _| { reads.set(reads.get() + 1); false });
+    let pin = Cell::new(true);
+    let mut dev = Vl53l1x::new(FakePin(&pin));
+    dev.begin(ms(0));
+    dev.poll(&mut bus, ms(10));
+    dev.poll(&mut bus, ms(10));
+    dev.poll(&mut bus, ms(14));
+    ensure!(reads.get() == 0, "queried sensor before 5 ms boot settling");
+    dev.poll(&mut bus, ms(15));
+    ensure_eq!(reads.get(), 1);
+    Ok(())
 }

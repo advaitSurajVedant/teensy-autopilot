@@ -8,6 +8,9 @@ use crate::drivers::{DeviceInfo, I2cDevice, I2cDriver};
 use crate::testkit::prelude::*;
 
 crate::cases!("drivers/bno085":
+    mode_changes_disable_inactive_report,
+    ignores_queued_inactive_rotation,
+    gyro_only_does_not_mask_missing_orientation,
     shtp_reports_decode,
     resets_configures_and_publishes,
     large_boot_packet_is_fully_drained_in_small_reads,
@@ -136,7 +139,7 @@ fn resets_configures_and_publishes() -> TestResult {
         for w in c.writes.iter().filter(|w| w.len() == 21 && w[2] == 2) {
             let _ = features.push(w[5]);
         }
-        ensure_eq!(features.as_slice(), &[shtp::ROTATION_VECTOR, shtp::GYROSCOPE_CALIBRATED]);
+        ensure_eq!(features.as_slice(), &[shtp::GAME_ROTATION_VECTOR, shtp::ROTATION_VECTOR, shtp::GYROSCOPE_CALIBRATED]);
     }
     let h = libm::sqrtf(0.5);
     let packet = rotation_report(h, 0.0, 0.0, h);
@@ -201,4 +204,46 @@ fn board_test_passes_on_a_fake_chip() -> TestResult {
         true
     })
     .run(gives_a_unit_quaternion)
+}
+
+fn mode_changes_disable_inactive_report() -> TestResult {
+    let writes = RefCell::new(heapless::Vec::<Bytes, 16>::new());
+    let mut bus = FakeI2c::new(|_, w, _| {
+        writes.borrow_mut().push(Bytes::from_slice(w).unwrap()).unwrap();
+        true
+    });
+    let mut imu = Bno085::new();
+    for game in [0, 1, 0] {
+        writes.borrow_mut().clear();
+        imu.config.game_rotation = game;
+        ensure!(imu.enable_reports(&mut bus));
+        let writes = writes.borrow();
+        let active = if game == 0 { shtp::ROTATION_VECTOR } else { shtp::GAME_ROTATION_VECTOR };
+        let inactive = if game == 0 { shtp::GAME_ROTATION_VECTOR } else { shtp::ROTATION_VECTOR };
+        ensure!(writes.iter().any(|w| w[5] == inactive && w[9..13] == [0; 4]), "old mode not disabled");
+        ensure!(writes.iter().any(|w| w[5] == active && w[9..13] == 10_000u32.to_le_bytes()));
+    }
+    Ok(())
+}
+
+fn ignores_queued_inactive_rotation() -> TestResult {
+    let mut imu = Bno085::new();
+    imu.config.game_rotation = 1;
+    imu.handle_reports(&rotation_report(1.0, 0.0, 0.0, 0.0), ms(10));
+    ensure!(imu.slot.take().is_none(), "published queued old-mode quaternion");
+    let mut game = rotation_report(1.0, 0.0, 0.0, 0.0);
+    game[0] = shtp::GAME_ROTATION_VECTOR;
+    imu.handle_reports(&game[..12], ms(20));
+    ensure!(imu.slot.take().is_some());
+    Ok(())
+}
+
+fn gyro_only_does_not_mask_missing_orientation() -> TestResult {
+    let mut imu = Bno085::new();
+    imu.step = Step::Running;
+    imu.handle_reports(&[shtp::GYROSCOPE_CALIBRATED, 0, 0, 0, 0, 0, 0, 0, 0, 0], ms(1500));
+    let mut bus = FakeI2c::new(|_, _, r| { r.fill(0); true });
+    imu.run(&mut bus, ms(1500));
+    ensure_eq!(imu.step, Step::Reset);
+    Ok(())
 }
