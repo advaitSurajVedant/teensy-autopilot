@@ -1,5 +1,7 @@
 # Sensor configuration and verification
 
+**Update:** C++ on the same wiring now streams IMU and range data. Prior Rust failures below are historical; offline fixes await hardware verification. See [comparison and next tests](CPP_RUST_COMPARISON.md).
+
 This is the firmware's configuration contract, not a claim that every value has
 passed on hardware. Per-run `report.json`, `report.md`, CSVs and `session.log` in
 `bench_results/<device>/` record what was actually measured. Individual visual
@@ -67,7 +69,7 @@ Requested rates are not verified sustainable bus rates. The sweep requests 50,
 100 and 200 Hz and both rotation modes. It checks unit quaternions, actual rate,
 gaps and health. Physical rotation and axis alignment require an operator.
 
-Current hardware has I2C arbitration failures despite answering at 0x4A. Packet
+The earlier Rust firmware had I2C arbitration failures despite answering at 0x4A. Packet
 draining is fixed, but 100/400 kHz experiments did not establish reliable streaming.
 [Adafruit lists BNO085 I2C timing problems on i.MX RT10xx](https://learn.adafruit.com/i2c-addresses/troublesome-chips).
 Do not interpret a successful `set` reply as working sensor configuration.
@@ -86,12 +88,12 @@ rate is approximately `1000 / effective_period_ms`. The console's continuous
 budget bounds do not mean arbitrary budgets are supported by the ULD.
 
 Example: `set range.budget_ms 100`, `set range.period_ms 100`, `restart range`
-requests about 10 Hz. Startup releases XSHUT after 10 ms, allows 100 ms to boot,
+requests about 10 Hz. Startup releases XSHUT after 10 ms, waits 5 ms before probing, allows 100 ms to boot,
 then at most 500 ms for calibration. A failure returns to reset and retries.
 
 The sweep requests short/long modes and 20/50/100/200 ms budgets. A flat target
 and a responsive sensor are required to verify distances and valid-range fraction.
-The current board has not acknowledged at 0x29; settings remain hardware-unverified.
+The earlier Rust firmware failed initialization; C++ now produces distances on the same wiring. Rust settings remain hardware-unverified after the offline fixes.
 
 ## Reproduce the reports
 
@@ -111,7 +113,7 @@ from their actual report folders with `tools/quick_reports.py <gps-folder>
 <baro-folder> <imu-folder> <range-folder> <system-folder>`. Reports include failures
 and limitations; no data are substituted when a device fails.
 
-## Measured coverage on 2026-11-30
+## Historical Rust measured coverage on 2026-11-30 (before offline fixes)
 
 | Device | Result | Measured configuration coverage | Evidence folder under bench_results/ |
 |---|---|---|---|

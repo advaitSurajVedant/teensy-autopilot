@@ -69,6 +69,7 @@ pub fn init_with<T>(instances: impl Into<board::Instances>, early: impl FnOnce(S
     let board::Resources {
         pins,
         lpi2c1,
+        mut ccm,
         lpuart6,
         lpuart4,
         mut gpio1,
@@ -134,12 +135,29 @@ pub fn init_with<T>(instances: impl Into<board::Instances>, early: impl FnOnce(S
         },
     ) = early(sd_pins);
 
-    let speed = if i2c_khz >= 400 {
-        board::Lpi2cClockSpeed::KHz400
-    } else {
-        board::Lpi2cClockSpeed::KHz100
-    };
-    let i2c = SensorBus::new(board::lpi2c(lpi2c1, pins.p19, pins.p18, speed));
+    // Match the successful C++ Wire clock root. Only LPI2C uses this root;
+    // GPT/control, UART, SPI and PWM clocks retain their BSP configuration.
+    use bsp::hal::ccm::{clock_gate, lpi2c_clk};
+    for gate in clock_gate::LPI2C_CLOCK_GATES { gate.set(&mut ccm, clock_gate::OFF); }
+    lpi2c_clk::set_selection(&mut ccm, lpi2c_clk::Selection::Oscillator);
+    lpi2c_clk::set_divider(&mut ccm, 1);
+    for gate in clock_gate::LPI2C_CLOCK_GATES { gate.set(&mut ccm, clock_gate::ON); }
+    use bsp::hal::iomuxc::{DriveStrength, Hysteresis, SlewRate, Speed};
+    let wire_pad = Config::zero()
+        .set_pull_keeper(Some(PullKeeper::Pullup22k))
+        .set_hysteresis(Hysteresis::Enabled)
+        .set_drive_strength(DriveStrength::R0_4)
+        .set_speed(Speed::Medium)
+        .set_slew_rate(SlewRate::Fast);
+    let (mut scl, mut sda) = (pins.p19, pins.p18);
+    configure(&mut scl, wire_pad);
+    configure(&mut sda, wire_pad);
+    // with_pins adds open drain, SION and the correct input daisy selection.
+    // Do not use board::lpi2c here: it assumes the BSP's former 8 MHz root.
+    let i2c = SensorBus::new(bsp::hal::lpi2c::Lpi2c::with_pins(
+        lpi2c1, bsp::hal::lpi2c::Pins { scl, sda },
+        &crate::platform::i2c::timings(i2c_khz),
+    ), i2c_khz);
 
     let gps_uart = Uart::new(board::lpuart(lpuart4, pins.p8, pins.p7, gps_baud));
     let radio_uart = Uart::new(board::lpuart(lpuart6, pins.p1, pins.p0, radio_baud));

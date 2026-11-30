@@ -4,8 +4,7 @@ Agents (Codex, Gemini) append here as they work; see AGENTS.md. Newest session a
 
 ## Status
 
-- Working on `agent/bringup`; no pushes. 111 PC tests and 85 on-board logic cases
-  PASS; clock/PWM, barometer and GPS selftests/full benches PASS. All ten firmware builds PASS.
+- Working offline on `agent/bringup`; hardware paused, no uploads. 116 current PC tests PASS. Prior hardware checkpoint: 85 logic cases, clock/PWM, barometer and GPS PASS.
 - Two requested selftest uploads each took 2 attempts and answered #hello on COM4.
   Every upload path retries automatically (3 total attempts).
 - Fixed startup/USB, clock/PWM timing, I2C recovery/scanning, BNO085 oversized
@@ -264,3 +263,7 @@ Agents (Codex, Gemini) append here as they work; see AGENTS.md. Newest session a
 - Offline priorities: reproduce/fix Rust mode switching; match the successful Wire clock/pad/timing setup as an explicitly unverified platform candidate; improve range reset/boot scheduling and diagnostics with fakes. Preserve safety defaults and all original hardware assertions.
 - Four new fake regressions FAILED before the fix (111 old tests passed): inactive report not disabled, old-mode quaternion published, gyro-only traffic masking orientation loss, I2C probe before boot settling. All 115 PC tests PASS after fixes. Logs: bench_results/setup/rust-offline-before.log and rust-offline-fixed.log.
 - Range now waits 5 ms after XSHUT release before the first probe, matching Pololu; this removes a demonstrated early-access defect but is NOT yet proven to explain the hardware no-ACK failure. Existing bounded calibration and missing-device tests remain intact.
+- Additional Pololu comparison found boot readiness is bit 0 of FIRMWARE__SYSTEM_STATUS, while vl53l1x-uld 2.0.1 compares the full byte to 1. New fake regression FAILED for status 3, passed after masking bit 0; 116 PC tests PASS. Added raw boot-status diagnostics so a future failure does not automatically blame wiring. Evidence: bench_results/setup/rust-boot-mask-before.log and rust-offline-final-pc.log.
+- Implemented I2C timing/pad parity with successful C++ Wire: 24 MHz root, explicit 100/400 kHz timing/filter/bus-idle values, ~15 ms clock-stretch timeout, explicit pull-up/hysteresis/drive. HAL FIFO polling remains unchanged. Candidate is BUILD-verified only, not hardware-proven. Added platform/i2c register readback selftest for the next session.
+- All ten builds passed before final boot-mask change; rerunning after that change. Upload helper tests PASS 4/4. No safety defaults or arming rules changed.
+- Final offline validation PASS: all 116 PC tests, 4 upload-helper tests, and all ten Rust environments after the boot-mask fix. Build evidence: bench_results/setup/rust-offline-build-final.log. New platform/i2c readback test compiles but has not run on hardware. Logic fixes checkpointed in 5c3efd6; final platform/boot-status checkpoint follows. Hardware remains paused; next actions are in docs/CPP_RUST_COMPARISON.md.

@@ -29,3 +29,11 @@ Evidence: bench_results/imu/20261130-115217, imu/20261130-115256-config, range/2
 - Run integrated flight, verify 100 Hz and unchanged unarmed throttle 1000 us / surfaces 1500 us. Missing radio/airspeed must still prevent arming.
 
 Range rate reference: ST UM2510 explains that an intermeasurement period below the actual timing budget can double the observed period. This is a hypothesis for the C++ rate result, not an established diagnosis: https://www.st.com/resource/en/user_manual/um2510-a-guide-to-using-the-vl53l1x-ultra-lite-driver-stmicroelectronics.pdf
+
+## Offline changes completed
+
+- `5c3efd6`: four fake regressions demonstrated IMU lifecycle bugs and early range probing; all 115 host tests pass after fixes. Existing range timeout and unavailable-device behavior remains checked.
+- I2C parity candidate uses the same 24 MHz oscillator root as Wire. At 400 kHz: CLKHI/CLKLO 26/28, SETHOLD/DATAVD 18/12, filters 2/2, BUSIDLE 3600; at 100 kHz: 55/59, 40/25, filters 5/5, prescale 2, BUSIDLE 3000. Pin-low timeout is ~15 ms. Pads use open drain, SION, hysteresis, 22 kOhm pull-up, drive R0/4, medium speed, fast slew, matching Wire. HAL polling FIFO watermarks remain unchanged because its single-byte receive path differs from Wire.
+- The clock-root change is limited to LPI2C. Never call the BSP's `board::lpi2c` helper afterward: it assumes 8 MHz. Recovery preserves the timing registers. Added a selftest readback check to verify active timing after the next upload.
+- These electrical settings are a controlled comparison candidate, not a proven root-cause fix. No hardware was accessed after the pause request.
+- Range boot readiness now tests bit 0 as Pololu does, rather than the ULD dependency's whole-byte equality. Fake status 3 failed before and passes after; current suite is 116 tests. Board diagnostics include the raw boot register. Earlier raw logs had a NACK immediately after each reset, followed by no further logged I2C errors during boot polling; this makes boot-delay/status handling worth testing, but does not establish the actual successful-read byte on that run.

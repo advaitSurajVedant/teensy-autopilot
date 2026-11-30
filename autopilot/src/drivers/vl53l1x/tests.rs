@@ -8,6 +8,7 @@ use crate::testkit::board::run_i2c;
 use crate::testkit::prelude::*;
 
 crate::cases!("drivers/vl53l1x":
+    boot_ready_bit_allows_other_status_flags,
     waits_after_reset_release_before_i2c,
     boots_configures_and_measures,
     missing_sensor_faults_and_retries,
@@ -146,7 +147,7 @@ fn measures_a_distance(board: &mut Board) -> TestResult {
     });
     ensure!(
         range.health.state() != crate::core::HealthState::Fault,
-        "VL53L1X never booted: check 0x29 on the bus and XSHUT on pin 32"
+        "VL53L1X initialization failed; last boot register {:?} (None = bus read failed); inspect I2C errors before assuming wiring", range.last_boot_status()
     );
     ensure!(valid >= 5, "{valid} valid readings (last status {}): nothing in range?", last.status);
     ensure!((10..4000).contains(&last.distance_mm), "{} mm", last.distance_mm);
@@ -170,5 +171,18 @@ fn waits_after_reset_release_before_i2c() -> TestResult {
     ensure!(reads.get() == 0, "queried sensor before 5 ms boot settling");
     dev.poll(&mut bus, ms(15));
     ensure_eq!(reads.get(), 1);
+    Ok(())
+}
+
+fn boot_ready_bit_allows_other_status_flags() -> TestResult {
+    let mut chip = Chip::new(500);
+    chip.regs[0xE5] = 3; // boot-ready bit plus an unrelated status bit
+    let mut bus = FakeI2c::new(|a, w, r| chip.handle(a, w, r));
+    let pin = Cell::new(true);
+    let mut dev = Vl53l1x::new(FakePin(&pin));
+    dev.begin(ms(0));
+    let mut t = ms(0);
+    for _ in 0..30 { t = dev.poll(&mut bus, t); }
+    ensure!(dev.slot.take().is_some(), "boot-ready flag was ignored");
     Ok(())
 }

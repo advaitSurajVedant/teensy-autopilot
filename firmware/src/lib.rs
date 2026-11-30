@@ -13,5 +13,6 @@ pub mod platform;
 #[cfg(feature = "selftest")]
 pub const FIRMWARE_TESTS: &[autopilot::testkit::Part] = &[
     platform::clock::tests::PART,
+    platform::i2c::tests::PART,
     platform::servo_pwm::tests::PART,
 ];

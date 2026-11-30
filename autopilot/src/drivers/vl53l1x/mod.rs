@@ -89,6 +89,7 @@ pub struct Vl53l1x<P> {
     last_data: Instant,
     invalid: u32,
     address: u8,
+    last_boot_status: Option<u8>,
 }
 
 crate::sensor_device_info!(Vl53l1x<P>, "range", RangeSample, 500; P);
@@ -106,12 +107,17 @@ impl<P: OutputPin> Vl53l1x<P> {
             last_data: Instant::ZERO,
             invalid: 0,
             address: DEFAULT_ADDRESS,
+            last_boot_status: None,
         }
     }
 
     /// Stores the config; applies at the next `begin()`.
     pub fn configure(&mut self, config: &Vl53l1xConfig) {
         self.config = *config;
+    }
+
+    pub fn last_boot_status(&self) -> Option<u8> {
+        self.last_boot_status
     }
 
     pub fn invalid_readings(&self) -> u32 {
@@ -176,9 +182,13 @@ impl<P: OutputPin> Vl53l1x<P> {
                 self.next = now + BOOT_SETTLE;
             }
             Step::Boot => {
-                let booted = VL53L1X::new(Eh02(bus), DEFAULT_ADDRESS)
-                    .is_booted()
-                    .unwrap_or(false);
+                // Pololu/ST tests bit 0, not equality with 1. ULD 2.0.1's
+                // is_booted() rejects a ready sensor if other status bits are set.
+                let mut status = [0u8];
+                let read = VL53L1X::new(Eh02(bus), DEFAULT_ADDRESS)
+                    .read_bytes([0x00, 0xE5], &mut status);
+                self.last_boot_status = read.is_ok().then_some(status[0]);
+                let booted = read.is_ok() && status[0] & 1 != 0;
                 if booted && self.start_calibration(bus) {
                     self.step = Step::Calibrating;
                     self.boot_started = now;

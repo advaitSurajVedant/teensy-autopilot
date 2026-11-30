@@ -5,6 +5,10 @@ Read this whole file, then `AGENT_LOG.md`, before doing anything. You are workin
 them, and leave a clear record. Don't stop to ask questions; when something needs
 Advait, write it under "Needs Advait" in `AGENT_LOG.md` and move on to other work.
 
+## Current session override
+
+Advait paused hardware work on 2026-11-30 to unplug the Teensy. Continue offline Rust work on `agent/bringup`; do not upload or open serial until he resumes hardware work. C++ comparison is preserved on `codex/cpp-hardware-comparison`. Follow `docs/CPP_RUST_COMPARISON.md` for the evidence and next verification steps.
+
 ## The project
 
 Rust/RTIC autopilot for a Teensy 4.1 (i.MX RT1062, Cortex-M7, 600 MHz). Read
