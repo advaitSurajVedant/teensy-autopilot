@@ -60,12 +60,16 @@ impl Uart {
 
     /// Call from the UART's interrupt handler.
     pub fn on_interrupt(&mut self) {
-        let status = self.port.status();
-        if status.contains(Status::OVERRUN) {
+        // imxrt-hal 0.6.1 merges unmasked FIFO bits into Status: FIFO TXEMPT
+        // (bit 23) shifts onto STAT OR (bit 19), falsely reporting an overrun
+        // on almost every byte. Read the actual STAT register for this counter.
+        // SAFETY: STAT immediately precedes our owned CTRL register.
+        let stat = unsafe { core::ptr::read_volatile(self.ctrl.sub(1)) };
+        if stat & (1 << 19) != 0 {
             self.stats.rx_overruns += 1;
         }
         self.port.clear_status(Status::W1C);
-        loop {
+        while self.port.status().contains(Status::RECEIVE_FULL) {
             let data = self.port.read_data();
             let flags = data.flags();
             if flags.contains(ReadFlags::RXEMPT) {

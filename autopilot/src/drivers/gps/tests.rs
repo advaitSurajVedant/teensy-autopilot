@@ -7,6 +7,7 @@ use crate::testkit::prelude::*;
 crate::cases!("drivers/gps":
     nmea_parses_and_checks,
     epochs_and_baud_switching,
+    restart_changes_baud_using_the_current_link,
     without_satellites_still_publishes,
     board_test_passes_on_a_fake_module;
     on_board: module_sends_nmea,
@@ -14,6 +15,22 @@ crate::cases!("drivers/gps":
 
 const GGA: &str = "$GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,*47\r\n";
 const RMC: &str = "$GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W*6A\r\n";
+
+fn restart_changes_baud_using_the_current_link() -> TestResult {
+    let mut uart = FakeUart::new();
+    let mut gps = Gps::new();
+    gps.configure(&GpsConfig { baud_target: 57600, ..Default::default() });
+    gps.begin(&mut uart, ms(0));
+    gps.poll(&mut uart, ms(200));
+    ensure_eq!(uart.baud, 57600);
+    gps.configure(&GpsConfig::default());
+    gps.begin(&mut uart, ms(300));
+    ensure_eq!(uart.baud, 57600); // send the change command where the module listens
+    ensure!(uart.sent(b"$PMTK251,9600"));
+    gps.poll(&mut uart, ms(500));
+    ensure_eq!(uart.baud, 9600);
+    Ok(())
+}
 
 fn nmea_parses_and_checks() -> TestResult {
     let mut p = nmea::NmeaParser::default();

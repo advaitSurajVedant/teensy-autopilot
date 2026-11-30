@@ -94,7 +94,12 @@ impl Gps {
 
     pub fn begin<U: ByteStream>(&mut self, uart: &mut U, now: Instant) {
         self.health.starting(now);
-        self.baud = self.config.baud_default as u32;
+        // Restarting the driver does not power-cycle the module. Send any baud
+        // change at its current speed; otherwise returning from 57600 to 9600
+        // leaves both recovery candidates at 9600 while the GPS stays at 57600.
+        if self.baud == 0 {
+            self.baud = self.config.baud_default as u32;
+        }
         uart.set_baud(self.baud);
         self.last_sentence = now;
         self.switch_pending = false;

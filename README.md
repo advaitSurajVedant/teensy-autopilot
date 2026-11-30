@@ -111,11 +111,11 @@ More: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Why C++ is the primary branc
 
 All ten Teensy firmware environments build. 110 tests pass on the Windows PC,
 and 84 logic cases pass unchanged on the Teensy. Hardware clock and PWM tests
-pass; the barometer passes its selftest and full bench. USB startup/reboot, I2C
+pass; the barometer and GPS pass their selftests and full benches. USB startup/reboot, I2C
 recovery, and bounded sensor/SD startup have been exercised on the board.
 
 Bring-up is incomplete: BNO085 I2C transfers still lose arbitration, VL53L1X does
-not acknowledge, and GPS wiring must move to Serial2 (GPS TX -> pin 7, RX -> pin 8).
+not acknowledge. GPS is verified on Serial2 (GPS TX -> pin 7, RX -> pin 8).
 Airspeed and radio are not connected. Flight stays in preflight with the motor
 output at 1000 us and surfaces at 1500 us. See `AGENT_LOG.md` for measured results,
 report locations and the remaining hardware checks. This is not flight-ready.

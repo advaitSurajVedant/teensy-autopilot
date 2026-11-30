@@ -5,15 +5,15 @@ Agents (Codex, Gemini) append here as they work; see AGENTS.md. Newest session a
 ## Status
 
 - Working on `agent/bringup`; no pushes. 110 PC tests and 84 on-board logic cases
-  PASS; clock/PWM and barometer selftest/full bench PASS. All ten firmware builds PASS.
+  PASS; clock/PWM, barometer and GPS selftests/full benches PASS. All ten firmware builds PASS.
 - Two requested selftest uploads each took 2 attempts and answered #hello on COM4.
   Every upload path retries automatically (3 total attempts).
 - Fixed startup/USB, clock/PWM timing, I2C recovery/scanning, BNO085 oversized
   packets, range calibration hangs, and SD startup/console starvation.
 - Flight runs at 100 Hz, stayed unarmed/preflight for a minute, throttle 1000 us,
   surfaces 1500 us. Integrated bench still FAIL due to missing/unhealthy sensors.
-- IMU and range need hardware follow-up below. GPS now uses pins 7/8
-  at Advait's request; all ten builds pass with updated IRQ maps and docs.
+- IMU and range need hardware follow-up below. GPS now works on pins 7/8
+  after swapping its signals; all ten builds pass with updated IRQ maps and docs.
 
 ## Needs Advait
 
@@ -25,9 +25,6 @@ Agents (Codex, Gemini) append here as they work; see AGENTS.md. Newest session a
 - Range: no ACK at 0x29 after XSHUT release. Check VIN/3.3 V and GND, SDA -> 18,
   SCL -> 19, XSHUT -> 32; measure XSHUT high after reset. Confirm module is VL53L1X.
   Once it answers, provide a flat target about 30 cm away for the target bench phase.
-- GPS now uses Serial2 in firmware: **GPS TX -> Teensy 7 (RX2), GPS RX -> Teensy 8
-  (TX2)**. Advait previously described the reverse; swap these two signal wires.
-  Keep 3.3 V and common GND. Future radio is now on Serial1 pins 0 RX / 1 TX.
 - No SD card in Teensy during these runs (Advait says card is in RadioMaster Pocket).
   SD absence handling is verified; actual card read/write testing remains pending.
 
@@ -202,3 +199,30 @@ Agents (Codex, Gemini) append here as they work; see AGENTS.md. Newest session a
 - GPS remap: all ten environments PASS, bench_results/setup/build-gps-remap-all.log.
   Advait supplied a wiring photo; IMU and GPS power LEDs are lit. Range wiring is
   partially obscured beneath GPS; photo alone cannot verify end-to-end continuity.
+
+## 2026-11-30 11:28 EST - Codex
+
+- Advait swapped GPS signals: TX -> Teensy 7, RX -> Teensy 8. GPS remap committed
+  as 073e8da. Reran the existing selftest without upload: all 5 PASS, including
+  real NMEA reception in 164.12 ms. Report: bench_results/selftest/20261130-112802/.
+- GPS bench upload succeeded on attempt 2 and identified bench_gps over COM4.
+  Recording both default 5 Hz and configured 1 Hz phases next.
+- GPS full bench PASS 11/11: bench_results/gps/20261130-112819/. Measured 5 Hz
+  default and 1 Hz after command, no gaps, zero checksum errors during the default
+  phase (140 valid sentences, 6159 bytes). No position fix indoors, as expected;
+  satellite acquisition is not established by this bench. Checking flight integration.
+- Flight integration GPS PASS: bench_results/system/20261130-112924/ shows 5 Hz,
+  health ok and zero driver errors; system still fails on IMU/unwired airspeed.
+- Found imxrt-hal 0.6.1 Status::from_registers does not mask FIFO before shifting;
+  TXEMPT aliases STAT OR and falsely increments UART overrun counts per byte.
+  Read actual STAT for that counter, and avoid reading DATA when RX is empty.
+  Hardware before: 11962 overruns for 11921 bytes. After: counter remains 2 from
+  startup across 486..11926 received bytes, zero additional UART errors, GPS 5 Hz.
+  Evidence: bench_results/system/20261130-113133/. External dependency unchanged.
+- Added GPS baud restart regression; FAIL before fix (9600 vs expected 57600).
+  begin() now retains the current baud when restarting, so a change back to 9600
+  is sent at the speed the module still uses. All 111 PC tests PASS and all 6 GPS
+  board tests PASS: bench_results/selftest/20261130-113303/.
+- User requests wider configuration testing, supported/verified ranges documented,
+  and individual visual reports. Preparing reproducible configuration sweeps and
+  reports that distinguish passing devices from unresolved IMU/range failures.
