@@ -1,6 +1,6 @@
 # Sensor configuration and verification
 
-**Update:** C++ on the same wiring now streams IMU and range data. Prior Rust failures below are historical; offline fixes await hardware verification. See [comparison and next tests](CPP_RUST_COMPARISON.md).
+**Update:** Rust now passes IMU and range configuration sweeps after the C++ comparison fixes and physical I2C bus recovery. Prior failures below are historical. See [comparison and next tests](CPP_RUST_COMPARISON.md).
 
 This is the firmware's configuration contract, not a claim that every value has
 passed on hardware. Per-run `report.json`, `report.md`, CSVs and `session.log` in
@@ -69,8 +69,9 @@ Requested rates are not verified sustainable bus rates. The sweep requests 50,
 100 and 200 Hz and both rotation modes. It checks unit quaternions, actual rate,
 gaps and health. Physical rotation and axis alignment require an operator.
 
-The earlier Rust firmware had I2C arbitration failures despite answering at 0x4A. Packet
-draining is fixed, but 100/400 kHz experiments did not establish reliable streaming.
+The earlier Rust firmware had I2C arbitration failures despite answering at 0x4A.
+Matching Wire timing/pad settings restored streaming; the current sweep verifies
+50/100/200 Hz and both rotation modes.
 [Adafruit lists BNO085 I2C timing problems on i.MX RT10xx](https://learn.adafruit.com/i2c-addresses/troublesome-chips).
 Do not interpret a successful `set` reply as working sensor configuration.
 
@@ -93,7 +94,7 @@ then at most 500 ms for calibration. A failure returns to reset and retries.
 
 The sweep requests short/long modes and 20/50/100/200 ms budgets. A flat target
 and a responsive sensor are required to verify distances and valid-range fraction.
-The earlier Rust firmware failed initialization; C++ now produces distances on the same wiring. Rust settings remain hardware-unverified after the offline fixes.
+The current Rust configuration sweep verifies all listed tested modes and 20/50/100/200 ms budgets. It does not establish calibrated distance accuracy.
 
 ## Reproduce the reports
 
@@ -128,11 +129,22 @@ flight). These rates characterize this firmware/setup, not the sensor's maximum
 specification. Changing OSR produced pressure offsets as well as noise differences;
 no reference instrument was used to establish absolute pressure accuracy.
 
-Range reset diagnosis: with GPIO input readback enabled, Teensy pin 32 physically
-tracks requested low/high. The sensor still NACKs 0x29. Check continuity and power
-at the sensor end; the firmware's reset output itself has been observed working.
+Range reset diagnosis: Teensy pin 32 tracks requested low/high. Initial no-ACK
+results were superseded by successful Rust tests. Warm uploads could leave a slave
+holding SDA low; bounded physical SCL pulses and STOP now clear that state.
 
-Core checks: 111 PC tests, 85 on-board logic cases, all clock checks and actual
+Core checks: 117 PC tests; 90 on-board logic cases at the earlier checkpoint, all clock checks and actual
 pin-2 PWM pad timing pass. PWM readback explicitly enables the pad input; it no
 longer relies solely on the GPIO output latch. This is not an external oscilloscope
 measurement and does not verify all twelve outputs or attached actuators.
+
+## Resumed Rust hardware checks
+
+- IMU: bench 13/13; sweep 30/30 at 50/100/200 Hz, both rotation modes, restored defaults. Evidence: imu/20261130-124935 and 125003-config.
+- Range: sweep 42/42 at short 20/50 ms and long 50/100/200 ms (mode 1 aliases long), restored defaults. Evidence: range/20261130-125415-config. **This is transport/rate/configuration coverage only.** Distances varied approximately 5..120 mm with timing budget; reference-target accuracy remains unresolved. The fixed-30-cm standard test was not completed.
+- Barometer: bench 17/17 and sweep 64/64, all OSRs and temperature cadences restored. Evidence: baro/20261130-125609 and 125636-config.
+
+All results are from raw serial captures. Bus recovery handles a slave left in a transfer by a warm firmware upload; host software retries every upload up to three attempts.
+
+- GPS repeated bench PASS 11/11 (`gps/20261130-125836`), sweep PASS 70/70 (`gps/20261130-125912-config`). Default phase received 6300 bytes / 140 valid NMEA sentences, zero checksum errors, measured 5.001 Hz. All configured baud/rate checks passed and 9600 baud / 5 Hz were restored. No position fix and zero satellites indoors: transport and configuration are verified, satellite acquisition and position accuracy remain unverified. Visual: `bench_results/reports/20261130-resumed/gps.html`.
+- Integrated testing exposed intermittent barometer NACKs despite its isolated bench passing. A strict zero-error minute is now available as `tools/flight_soak.py` (requires flight firmware already loaded). Conversion timing now starts after command transmission; ADC/PROM selection uses separate STOP-delimited writes and reads, matching the [TE reference driver](https://github.com/TEConnectivity/MS5611_Generic_C_Driver/blob/master/ms5611.c). See the log for hardware outcome; do not infer clean shared-bus operation from the isolated sweep.

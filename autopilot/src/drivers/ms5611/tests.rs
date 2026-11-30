@@ -8,6 +8,8 @@ use crate::drivers::{DeviceInfo, I2cDevice, I2cDriver};
 use crate::testkit::prelude::*;
 
 crate::cases!("drivers/ms5611":
+    command_and_read_have_separate_transactions,
+    conversion_wait_starts_after_command_transfer,
     crc_and_compensation_match_datasheet,
     samples_and_recovers_after_unplug,
     rejects_bad_crc,
@@ -145,4 +147,47 @@ fn reads_room_pressure(board: &mut Board) -> TestResult {
 fn board_test_passes_on_a_fake_chip() -> TestResult {
     let mut chip = FakeBaro::new();
     simulate(|addr, w, r| chip.handle(addr, w, r)).run(reads_room_pressure)
+}
+
+fn conversion_wait_starts_after_command_transfer() -> TestResult {
+    use core::cell::Cell;
+    let clock = Cell::new(Instant::ZERO);
+    let ready = Cell::new(Instant::ZERO);
+    let early = Cell::new(0);
+    let mut chip = FakeBaro::new();
+    let mut bus = FakeI2c::new(|a, w, r| {
+        if w.first().map(|c| c & 0xF0 == 0x40 || c & 0xF0 == 0x50).unwrap_or(false) {
+            clock.set(clock.get() + Duration::from_us(250)); // time spent transmitting
+            ready.set(clock.get() + Duration::from_us(9040));
+        }
+        if r.len() == 3 && clock.get() < ready.get() {
+            early.set(early.get() + 1);
+            return false;
+        }
+        chip.handle(a, w, r)
+    });
+    let mut dev = Ms5611::new();
+    dev.begin(Instant::ZERO);
+    let mut samples = 0;
+    for _ in 0..50 {
+        let next = dev.poll(&mut bus, clock.get());
+        samples += dev.slot.take().is_some() as u32;
+        clock.set(next.max(clock.get()));
+    }
+    ensure_eq!(early.get(), 0);
+    ensure!(samples >= 5);
+    Ok(())
+}
+
+fn command_and_read_have_separate_transactions() -> TestResult {
+    let mut chip = FakeBaro::new();
+    let mut bus = FakeI2c::new(|a, w, r| {
+        if !w.is_empty() && !r.is_empty() { return false; }
+        chip.handle(a, w, r)
+    });
+    let mut dev = Ms5611::new();
+    dev.begin(ms(0));
+    for t in 0..100 { dev.poll(&mut bus, ms(t)); }
+    ensure!(dev.slot.take().is_some(), "use STOP between register selection and read, as in TE driver");
+    Ok(())
 }

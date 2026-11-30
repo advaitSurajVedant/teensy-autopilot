@@ -41,3 +41,7 @@ Range rate reference: ST UM2510 explains that an intermeasurement period below t
 ## Resumed hardware result
 
 Rust checkpoint 9775577 now passes IMU and range hardware selftests, all 90 logic cases, five platform checks, barometer and GPS. Combined fixes restore sensor operation; individual timing/boot contributions have not yet been isolated. Evidence: selftest/20261130-124847 through 124900. Sustained configuration sweeps follow.
+
+### Warm-upload recovery fix (4a13972)
+
+IMU sweep passed at 50/100/200 Hz and both rotation modes (imu/20261130-125003-config). Range selftest passed but its isolated bench after an IMU upload got stuck BUS_BUSY. Wire's force_clock() revealed a missing recovery mechanism: resetting the controller does not finish a slave transfer interrupted by upload. Added bounded open-drain clocks and STOP, preserving pin mux/direction afterward. Fake tests cover a nine-clock release and a permanently held SCL. Range then passed 42/42 sweep checks without a power cycle (range/20261130-125415-config), including 50/20/10/5 Hz and restored defaults. Distance accuracy remains unverified without a known target.

@@ -4,20 +4,21 @@ Agents (Codex, Gemini) append here as they work; see AGENTS.md. Newest session a
 
 ## Status
 
-- Working on `agent/bringup`; hardware resumed by Advait. 116 current PC tests PASS. Current hardware: 90 logic cases, all five platform checks, IMU/range/barometer/GPS selftests PASS.
+- Working on `agent/bringup`; hardware resumed by Advait. 119 current PC tests PASS. Current hardware: 93 logic cases, all five platform checks, IMU/range/barometer/GPS selftests PASS.
 - Two requested selftest uploads each took 2 attempts and answered #hello on COM4.
   Every upload path retries automatically (3 total attempts).
 - Fixed startup/USB, clock/PWM timing, I2C recovery/scanning, BNO085 oversized
   packets, range calibration hangs, and SD startup/console starvation.
 - Flight runs at 100 Hz, stayed unarmed/preflight for a minute, throttle 1000 us,
   surfaces 1500 us. Integrated bench still FAIL due to missing/unhealthy sensors.
-- C++ comparison now proves both IMU and range can stream on this wiring. Rust fixes are being developed offline; see the comparison plan. GPS works on pins 7/8
+- C++ comparison now proves both IMU and range can stream on this wiring. Rust fixes restore sustained IMU/range streams; see the comparison plan. GPS works on pins 7/8
   after swapping its signals; all ten builds pass with updated IRQ maps and docs.
 
 ## Needs Advait
 
-- Hardware work resumed by Advait; verifying offline fixes now.
-- C++ proves IMU streaming and range measurements on the existing wiring; the previous rewire requests are superseded. A known-distance target and physical motion are still needed for accuracy/axis checks.
+- GPS sends valid NMEA indoors but reports no fix / zero satellites. A sky-view test is needed for satellite acquisition and position accuracy; no UART rewiring is indicated by the passing communication/configuration tests.
+- Range transport/configuration now passes, but distance shifts markedly across timing budgets (roughly 5..120 mm on the stationary setup). Need a known-distance flat target and unobstructed sensing face to distinguish near-field/optical conditions from remaining driver calibration differences. Requested a ~30 cm target asynchronously; continuing other checks. IMU motion/axis accuracy also still needs physical movement.
+- Remaining shared-bus issue: intermittent barometer NACKs (~7/min in latest strict flight run). Timing and STOP-sequence fixes do not eliminate them. Next diagnostic: compare 100 kHz vs 400 kHz and capture SDA/SCL with a logic analyzer if available; do not assume wiring is at fault.
 - No SD card in Teensy; actual card read/write remains pending. Airspeed and radio remain absent.
 
 ## Sessions
@@ -275,3 +276,18 @@ Agents (Codex, Gemini) append here as they work; see AGENTS.md. Newest session a
 - IMU sustained bench PASS 13/13: imu/20261130-124935. Configuration sweep PASS 30/30: imu/20261130-125003-config, measured 49.91/99.85/199.70 Hz, game mode 99.86 Hz, defaults restored. No accumulated errors. Extended system report checks to include GPS/range and exact unarmed output values; existing absent-device assertions remain unchanged.
 - Range warm-upload regression: selftest passed, but isolated bench and sweep failed after IMU operation (range/20261130-125129 and 125147-config). All attempts were failing with persistent bus-busy timing. Comparing Wire revealed force_clock() physically clocks a slave out of a partial transfer; Rust only reset the controller. Added bounded open-drain recovery (up to nine clocks, bounded SCL wait, STOP) with a fake test for partial transfer and permanently stuck SCL. PC suite now 117 PASS; bench_range builds. Hardware rerun underway.
 - Physical bus recovery verified without a power cycle: range sweep PASS 42/42, range/20261130-125415-config; default restoration passed. Prior identical sweep failed with bus busy. Some distances are very short; no calibrated target available, so this verifies transport/configuration/rate only. Barometer/GPS regression benches and sweeps follow.
+- Barometer bench PASS 17/17 (baro/20261130-125609); configuration sweep PASS 64/64 (baro/20261130-125636-config). Current hardware builds all pass including bus recovery. Range visual inspected: rate settings pass but distances change with budget; explicitly not an accuracy PASS.
+- GPS bench PASS 11/11: gps/20261130-125836. Sweep PASS 70/70: gps/20261130-125912-config; 1/2/5/10 Hz and 9600/19200/38400/57600/115200 baud, defaults restored. No satellite fix indoors. Running final core tests, integrated system, and unarmed minute; missing airspeed remains an expected overall-system failure.
+- Final core run: 91/91 on-board logic PASS (selftest/20261130-130141), platform 5/5 (130143), expected scan FAIL only missing airspeed (130144), IMU 9/9 (130145), range 7/7 (130147).
+- System/20261130-130209: connected sensors healthy at IMU 99.84, baro 83.28, range 20.14, GPS 4.998 Hz; 25/29 checks, failures only airspeed and remaining preflight. Minute 130238-minute held 100 Hz, zero extra missed deadlines, all unarmed output values exact. However baro accumulated ~12 errors/min despite passing the existing 0.5/s tolerance; investigated rather than claiming clean operation.
+- Fake conversion-latency regression FAILED (14 early ADC reads): Ms5611 timed conversion from before the blocking command write. Added a nonblocking wait-start phase on the next poll, so conversion time starts after transmission. Full PC rerun and a stricter zero-new-connected-sensor-errors flight minute are underway. GPS testing is complete and passed, but fix/satellites are zero indoors as explained to Advait.
+
+## 2026-11-30 16:35 EST - Codex: GPS confirmation and integration follow-up
+
+- Confirmed GPS testing complete: bench 11/11 (`gps/20261130-125836`), configuration sweep 70/70 (`gps/20261130-125912-config`), valid NMEA at 5.001 Hz with zero checksum errors; no position fix / zero satellites indoors. Documented limits and report link in docs/SENSOR_CONFIGURATIONS.md.
+- Stricter integrated minute FAIL on barometer errors (`system/20261130-162838-minute`, `163018-minute`); GPS and other connected-device checks pass. First-eight diagnostic captures show controller NACK (0x03000400) on ADC and conversion commands. The conversion timing fix alone did not eliminate them.
+- Added separate-transaction fake regression: failed before fix (`setup/baro-stop-before.log`); matching the TE reference driver with STOP between ADC/PROM selection and read now passes. All 119 PC tests PASS (`setup/baro-stop-after.log`). Flight built/uploaded on attempt 2 (`setup/baro-stop-upload.log`); strict shared-bus minute running.
+
+- Latest strict minute `system/20261130-163527-minute`: FAIL only barometer error rate 0.1186/s; GPS/IMU/range zero new errors. Control exactly 100 Hz, no added missed deadlines, unarmed throughout, throttle 1000 us and all three surfaces 1500 us. STOP sequencing did not resolve shared-bus NACKs; retained as reference-driver parity, not a claimed hardware cure. Pausing further barometer diagnosis at this checkpoint; next investigation is bus-speed/electrical comparison.
+
+- Final build verification: all ten environments PASS (`setup/baro-stop-build-all.log` plus flight upload log). All 93 board logic tests PASS (`selftest/20261130-163740`), app/hundred_cycles 610 us. Barometer 7/7 PASS (`163752`), GPS 6/6 PASS (`163754`), including real NMEA received in 240.91 ms. Restored flight firmware afterward (`setup/final-flight-upload.log`). Updated GPS bench wiring text to match actual 3.3 V / pins 7 and 8; old saved reports retain their original metadata.

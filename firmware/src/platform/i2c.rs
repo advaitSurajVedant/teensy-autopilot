@@ -32,6 +32,7 @@ pub fn timings(khz: u32) -> teensy4_bsp::hal::lpi2c::Timing {
 pub struct SensorBus {
     inner: Lpi2c,
     pub errors: u32,
+    reported_baro_errors: u8,
 }
 
 impl SensorBus {
@@ -51,7 +52,7 @@ impl SensorBus {
             core::ptr::write_volatile(mcr, was);
         }
         inner.clear_fifo();
-        Self { inner, errors: 0 }
+        Self { inner, errors: 0, reported_baro_errors: 0 }
     }
 
     /// The controller reset cannot release a slave interrupted mid-byte by an
@@ -132,7 +133,18 @@ impl I2c for SensorBus {
             }
         }
         let result = self.inner.transaction(address, operations);
-        if result.is_err() {
+        if let Err(status) = result {
+            if address == 0x77 && self.reported_baro_errors < 8 {
+                use autopilot::core::{LogLine, LogOutput};
+                let mut line = LogLine::start("#i2c_baro_error", super::clock::now());
+                let command = operations.first().and_then(|op| match op {
+                    Operation::Write(bytes) => bytes.first().copied(),
+                    Operation::Read(_) => None,
+                }).unwrap_or(255);
+                line.u(status.bits()).u(command as u32);
+                super::usb::UsbLog.line(&mut line);
+                self.reported_baro_errors += 1;
+            }
             self.recover();
         }
         result

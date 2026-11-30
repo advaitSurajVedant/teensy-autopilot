@@ -204,7 +204,7 @@ GPS = Plan(
         ("phase", "rate_1hz", 12, "Nothing to do. GPS now set to 1 fix/s."),
         ("cmd", "set gps.rate_hz 5"), ("cmd", "restart gps"),
     ],
-    gps_checks, "Mini GPS on J4 (5 V, UART)",
+    gps_checks, "PA1010D: VIN 3.3 V, common GND, TX to Teensy 7, RX to Teensy 8",
     setup=["GPS VIN -> 5 V (3.3 V also works), GND -> GND",
            "GPS TX -> Teensy pin 7 (RX2)   <- crossed over: TX goes to RX",
            "GPS RX -> Teensy pin 8 (TX2)",
@@ -344,7 +344,7 @@ def system_checks(c):
              ",".join(reported) or "none", "disarmed")
     c.field("run", "pwm", "ch3", "min", 1000, 1000, note="motor off")
     c.field("run", "pwm", "ch3", "max", 1000, 1000, note="motor off")
-    c.field("run", "pwm", "armed", "max", 0, 0, note="no radio: must remain unarmed")
+    c.field("run", "ctrl", "armed", "max", 0, 0, note="no radio: must remain unarmed")
     c.field("run", "pwm", "ch1", "min", 1500, 1500, note="disarmed surface centred")
     c.field("run", "pwm", "ch1", "max", 1500, 1500, note="disarmed surface centred")
     c.meta("setup", "#hello,flight", "flight firmware identified")

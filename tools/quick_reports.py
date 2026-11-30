@@ -19,7 +19,7 @@ DETAILS = {
     "imu": ("BNO085 IMU", "I2C 0x4A | SDA 18 | SCL 19 | STEMMA QT",
             "Stationary rate/quaternion checks only; orientation accuracy and motion response are unverified.", "imu", "qw", "Quaternion w"),
     "range": ("VL53L1X rangefinder", "I2C 0x29 | SDA 18 | SCL 19 | XSHUT 32",
-              "Configuration and reported ranges shown below; calibrated accuracy requires a known target.", "range", "distance_mm", "Distance (mm)"),
+              "Timing checks do not establish accuracy; budget-dependent distance shifts need a reference target.", "range", "distance_mm", "Distance (mm)"),
     "system": ("Integrated flight firmware", "Disarmed outputs: motor 1000 us | surfaces 1500 us",
                "Not flight-ready: airspeed/radio absent; satellite fix and navigation accuracy not verified.", "pwm", "ch3", "Throttle pulse (us)"),
 }

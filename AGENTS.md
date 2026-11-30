@@ -18,8 +18,7 @@ Rust/RTIC autopilot for a Teensy 4.1 (i.MX RT1062, Cortex-M7, 600 MHz). Read
   (code) and `tests.rs` (its tests). Tests run on the PC and, unchanged, on the Teensy.
 - `firmware/` Teensy-only code: `src/bin/flight.rs` (flight firmware),
   `src/bin/bench.rs` (one-peripheral bring-up), `src/bin/selftest.rs` (on-board tests),
-  `src/platform/` (I2C, UART, USB, servo PWM, SD, clock). **The platform layer has never
-  run on hardware.** Expect most real bugs there.
+  `src/platform/` (I2C, UART, USB, servo PWM, SD, clock). **The platform layer has now run on hardware.** See AGENT_LOG.md for current verified coverage and remaining limitations.
 - `tools/test.py` runs any part's tests (PC or board), `tools/bench.py` runs the
   longer bring-up plans with reports.
 
@@ -117,12 +116,9 @@ pio run -e flight                           # build the flight firmware (-t uplo
 
 ## Known risks (start here when something hangs or fails)
 
-- `drivers/vl53l1x`: the ULD crate's init waits in a loop for data-ready; a sensor
-  that boots but never ranges can hang there (the selftest reports HUNG).
-- `firmware/src/platform/servo_pwm`: the GPIO bit masks for each pin were taken from
-  the pinout, not tested. The `platform/servo_pwm` board test measures pin 2.
-- `firmware/src/platform/i2c.rs`: timeouts and bus recovery are untested; a stuck bus
-  shows up as every I2C device faulting at once.
+- `drivers/vl53l1x`: ULD init is split into bounded steps; keep the 500 ms calibration deadline. Rate checks now pass, but reference-target distance accuracy remains pending.
+- `firmware/src/platform/servo_pwm`: actual pad timing is tested on pin 2; other output channels and attached actuators still need external verification.
+- `firmware/src/platform/i2c.rs`: warm uploads can interrupt a slave transfer. Bounded physical SCL recovery restored the range bench; do not replace it with controller-only reset.
 - USB CDC (`platform/usb.rs`): the host tools reconnect after resets; if the port
   never appears after upload, the USB stack is the suspect.
 - Flight firmware code size is ~174 KB of 192 KB ITCM. If it stops linking, give it
