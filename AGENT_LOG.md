@@ -9,15 +9,18 @@ Agents (Codex, Gemini) append here as they work; see AGENTS.md. Newest session a
 - Upload retries committed (3d179d8); isolated simulation clocks (4a47447), 106 PC tests pass.
 - Startup and USB data-endpoint faults fixed and confirmed: two successive
   selftest uploads each took 2 attempts and each answered #hello on COM4.
-- Steps 0-3 complete: builds, 106 PC tests, 80 on-board logic cases, clock and PWM.
-- Step 4 in progress: barometer selftest and full bench PASS. Investigating I2C
-  scan/recovery faults; IMU, range and GPS selftests have not yet passed.
+- Steps 0-3 complete: builds, 109 PC tests, 80 on-board logic cases, clock and PWM.
+- Step 4 in progress: barometer selftest and full bench PASS. I2C scan/recovery
+  fixed. IMU has an oversized-packet fix but still has hardware arbitration errors;
+  range and GPS selftests have not yet passed.
   Remaining: finish sensor bring-up/benches, then flight/system and docs.
 
 ## Needs Advait
 
-- Board reconnected by Advait on 2026-11-30; hardware work resumed.
-  No sensor wiring diagnosis has been established yet.
+- IMU: BNO085 acknowledges 0x4A and sends its boot packets, but LPI2C loses
+  arbitration. Check short SDA18/SCL19 wiring, common ground and external pull-ups;
+  if sound, investigate the documented BNO085 / i.MX RT10xx I2C timing incompatibility
+  with a logic analyzer or plan an SPI connection. Do not treat this as flight-ready.
 
 ## Sessions
 
@@ -107,3 +110,27 @@ Agents (Codex, Gemini) append here as they work; see AGENTS.md. Newest session a
   hardware validation pending. Temporary GPIO PSR diagnostic was inconclusive
   and removed; selftest now records the first five raw controller error statuses.
 - I2C recovery validation PASS for connected devices: scan now finds [0x4A,0x77], missing only unwired airspeed (expected FAIL unchanged), bench_results/selftest/20261130-105946/. IMU still produces no reports (105947); debugging its protocol next. All 107 PC tests PASS before checkpoint.
+
+## 2026-11-30 11:15 EST - Codex
+
+- Advait reconnected the Teensy; resumed hardware work. I2C scan/recovery fix is
+  committed as 1c1ff9b. Barometer remains verified; IMU investigation follows.
+- Found BNO085 boot advertisement is 276 bytes, larger than the old 252-byte read.
+  Added a regression (failed before fix), drain oversized packets in 28-byte payload
+  chunks with repeated SHTP headers removed, and test normal multi-chunk assembly.
+- Hardware at 400 kHz still fails with ARBITRATION_LOST (0x801), including
+  bench_results/selftest/20261130-110839/. At 100 kHz startup drains correctly but
+  only 12 samples arrive before arbitration errors (20261130-110917).
+- Explicit Wire-style pad settings + 125 ns glitch filter did not fix it:
+  20261130-111245 (400 kHz, no samples), 20261130-111322 (100 kHz, 5 samples).
+  Removed those experimental settings and temporary packet trace; retained default
+  400 kHz. No hardware assertions weakened.
+- Adafruit explicitly lists BNO085 I2C timing/clock-stretch incompatibility with
+  i.MX RT10xx: https://learn.adafruit.com/i2c-addresses/troublesome-chips . This is
+  consistent with the observed arbitration errors, not proof of a wiring defect.
+- Fixed IMU bench unattended mode: initial still phase was skipped because it
+  followed an operator prompt. Moved the initial placement instruction to setup;
+  optional rotation still needs an operator. Rerunning full automatic bench.
+
+- IMU automatic bench still FAIL (3/13), bench_results/imu/20261130-111414/.
+  All 109 PC tests PASS; packet regression also passed on the board. Moving to range/GPS.

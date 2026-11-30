@@ -9,7 +9,8 @@
 //!
 //! SHTP packets: 4-byte header {len lo, len hi (bit 15 = continuation), channel, seq}.
 //! Over I2C a read always starts at the header, so we read the header first to
-//! learn the length, then read the whole packet.
+//! learn the length, then consume the payload in 28-byte chunks (each I2C read
+//! repeats a 4-byte header). Drain oversized boot advertisements completely.
 
 pub mod shtp;
 
@@ -150,12 +151,28 @@ impl Bno085 {
         if len <= 4 {
             return Ok(None);
         }
-        let n = len.min(MAX_READ);
-        bus.read(self.address(), &mut buf[..n]).map_err(|_| ())?;
+        // Bound work even if a corrupted header claims a huge packet. The real
+        // boot advertisement is 276 bytes, larger than our report buffer.
+        if len > 1024 {
+            return Err(());
+        }
+        let mut remaining = len - 4;
+        let mut offset = 4;
+        buf[..4].copy_from_slice(&header);
+        while remaining > 0 {
+            let count = remaining.min(28);
+            let mut chunk = [0u8; 32];
+            bus.read(self.address(), &mut chunk[..count + 4]).map_err(|_| ())?;
+            if len <= MAX_READ {
+                buf[offset..offset + count].copy_from_slice(&chunk[4..4 + count]);
+            }
+            offset += count;
+            remaining -= count;
+        }
         if continuation || len > MAX_READ {
             return Ok(Some((0xFF, 0))); // part of a big packet we don't need (e.g. advertisement)
         }
-        Ok(Some((channel, n - 4)))
+        Ok(Some((channel, len - 4)))
     }
 
     fn retry_later(&mut self, now: Instant) {

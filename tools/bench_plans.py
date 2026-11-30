@@ -96,7 +96,6 @@ def imu_checks(c):
 IMU = Plan(
     "bench_imu", "imu", "BNO085 AHRS (I2C 0x4A)",
     [
-        ("prompt", "Put the board flat on the desk and let go of it."),
         ("phase", "still", 10, "Keep the board flat and still. Gyro lines should sit on zero."),
         ("cmd", "set imu.rate_hz 50"), ("cmd", "restart imu"),
         ("phase", "rate_50", 6, "Still. The IMU is now set to 50 Hz (the data gets coarser)."),
@@ -105,7 +104,7 @@ IMU = Plan(
         ("phase", "rotate", 8, "Twist the board left and right about the vertical axis. Watch gz_rps swing."),
     ],
     imu_checks, "BNO085 on J5 (3.3 V, I2C)",
-    setup=["BNO085 VIN -> 3.3 V", *I2C_WIRING,
+    setup=["Put the board flat on the desk and let go of it.", "BNO085 VIN -> 3.3 V", *I2C_WIRING,
            "Address 0x4A (Adafruit default; DI/ADR pin not bridged)"],
     plots=[("Gyro (rad/s)", "imu", ["gx_rps", "gy_rps", "gz_rps"]),
            ("Quaternion", "imu", ["qw", "qx", "qy", "qz"])],

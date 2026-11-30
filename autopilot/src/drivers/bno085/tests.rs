@@ -10,11 +10,52 @@ use crate::testkit::prelude::*;
 crate::cases!("drivers/bno085":
     shtp_reports_decode,
     resets_configures_and_publishes,
+    large_boot_packet_is_fully_drained_in_small_reads,
+    report_chunks_are_reassembled_without_repeated_headers,
     board_test_passes_on_a_fake_chip;
     on_board: gives_a_unit_quaternion,
 );
 
 type Bytes = heapless::Vec<u8, 64>;
+
+fn report_chunks_are_reassembled_without_repeated_headers() -> TestResult {
+    let consumed = core::cell::Cell::new(0usize);
+    let mut bus = FakeI2c::new(|_, _, r| {
+        let offset = consumed.get();
+        r[..4].copy_from_slice(&shtp::header((64 - offset) as u16, CHANNEL_REPORTS, 0));
+        for (i, byte) in r[4..].iter_mut().enumerate() {
+            *byte = (offset + i) as u8;
+        }
+        consumed.set(offset + r.len() - 4);
+        true
+    });
+    let mut buffer = [0; MAX_READ];
+    ensure_eq!(Bno085::new().read_packet(&mut bus, &mut buffer), Ok(Some((CHANNEL_REPORTS, 60))));
+    ensure_eq!(consumed.get(), 60);
+    for i in 0..60 {
+        ensure_eq!(buffer[i + 4], i as u8);
+    }
+    Ok(())
+}
+
+fn large_boot_packet_is_fully_drained_in_small_reads() -> TestResult {
+    let consumed = core::cell::Cell::new(0usize);
+    let mut bus = FakeI2c::new(|addr, w, r| {
+        if addr != 0x4A || !w.is_empty() || r.len() < 4 || r.len() > 32 {
+            return false;
+        }
+        let remaining = 272 - consumed.get(); // real boot advertisement was 276 bytes
+        r[..4].copy_from_slice(&shtp::header((remaining + 4) as u16, 0, 0));
+        r[4..].fill(0xAA);
+        consumed.set(consumed.get() + r.len() - 4);
+        true
+    });
+    let mut imu = Bno085::new();
+    let mut buffer = [0; MAX_READ];
+    ensure_eq!(imu.read_packet(&mut bus, &mut buffer), Ok(Some((0xFF, 0))));
+    ensure_eq!(consumed.get(), 272);
+    Ok(())
+}
 
 /// A rotation-vector report (quaternion in Q14), as the chip sends it.
 fn rotation_report(w: f32, x: f32, y: f32, z: f32) -> Bytes {
