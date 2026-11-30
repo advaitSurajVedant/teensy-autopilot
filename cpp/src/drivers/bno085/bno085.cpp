@@ -21,7 +21,11 @@ void Bno085::register_params(ParamRegistry& params) {
 bool Bno085::enable_reports() {
     const uint32_t interval_us = 1000000UL / static_cast<uint32_t>(config_.rate_hz);
     const sh2_SensorId_t rotation = config_.game_rotation ? SH2_GAME_ROTATION_VECTOR : SH2_ROTATION_VECTOR;
-    return sensor_.enableReport(rotation, interval_us) && sensor_.enableReport(SH2_GYROSCOPE_CALIBRATED, interval_us);
+    // A mode change must stop the old stream; otherwise both quaternion types
+    // remain active and publish twice at different fusion semantics.
+    const sh2_SensorId_t inactive = config_.game_rotation ? SH2_ROTATION_VECTOR : SH2_GAME_ROTATION_VECTOR;
+    return sensor_.enableReport(inactive, 0) && sensor_.enableReport(rotation, interval_us) &&
+           sensor_.enableReport(SH2_GYROSCOPE_CALIBRATED, interval_us);
 }
 
 void Bno085::begin(uint32_t now_ms) {
@@ -90,6 +94,9 @@ void Bno085::poll(uint32_t now_ms) {
             gyro_[1] = value.un.gyroscope.y;
             gyro_[2] = value.un.gyroscope.z;
         } else if (value.sensorId == SH2_ROTATION_VECTOR || value.sensorId == SH2_GAME_ROTATION_VECTOR) {
+            // Ignore queued reports from the previous mode while configuration settles.
+            const auto selected = config_.game_rotation ? SH2_GAME_ROTATION_VECTOR : SH2_ROTATION_VECTOR;
+            if (value.sensorId != selected) continue;
             // Both reports carry the same quaternion fields (rotation vector adds an accuracy).
             float w, x, y, z;
             if (value.sensorId == SH2_ROTATION_VECTOR) {

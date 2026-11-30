@@ -18,12 +18,12 @@ Agents (Codex, Gemini) append here as they work; see AGENTS.md. Newest session a
 
 ## Needs Advait
 
-- IMU: BNO085 acknowledges 0x4A and sends its boot packets, but LPI2C loses
+- Historical Rust result, superseded by C++ streaming PASS: BNO085 acknowledges 0x4A and sends its boot packets, but Rust LPI2C loses
   arbitration. Check short SDA18/SCL19 wiring, common ground and external pull-ups;
   if sound, investigate the documented BNO085 / i.MX RT10xx I2C timing incompatibility
   with a logic analyzer or plan an SPI connection. Do not treat this as flight-ready.
 
-- Range: no ACK at 0x29 after XSHUT release. Check VIN/3.3 V and GND, SDA -> 18,
+- Historical Rust result, superseded by C++ valid ranging: no ACK at 0x29 after XSHUT release. Previously requested checks: VIN/3.3 V and GND, SDA -> 18,
   SCL -> 19, XSHUT -> 32; measure XSHUT high after reset. Confirm module is VL53L1X.
   Once it answers, provide a flat target about 30 cm away for the target bench phase.
 - No SD card in Teensy during these runs (Advait says card is in RadioMaster Pocket).
@@ -271,3 +271,7 @@ Agents (Codex, Gemini) append here as they work; see AGENTS.md. Newest session a
 - C++ host suite PASS: 34 tests, zero failures.
 - C++ IMU upload succeeded on attempt 2, answered hello on COM4. Full stationary bench PASS 13/13: bench_results/imu/20261130-115217/. Sustained 100/50 Hz on unchanged wiring, unlike Rust; this isolates a Rust/platform integration issue for IMU streaming. Motion/calibration not yet tested.
 - Found C++ has the same GPS restart-baud bug as old Rust. New fake regression failed before fix (35 tests, 1 failure), passed after preserving current module baud on restart (35/35). Logs: bench_results/setup/cpp-host-regression-before.log and cpp-host-fixed.log.
+- IMU sweep reproduced a C++ configuration bug: switching to game rotation left regular rotation enabled, producing ~200 Hz for a 100 Hz request (bench_results/imu/20261130-115256-config/). Disable the inactive SH-2 report and ignore queued reports from the old mode. The hardware sweep is the regression (Adafruit/Arduino transport is not in host fakes); rerunning after build.
+- C++ range upload attempt 2, hello on COM3; sensor produces valid ~1.3 m distances on unchanged wiring. Standard bench still FAIL (target phase skipped; 100 ms setting measured 5.42 Hz). Evidence: bench_results/range/20261130-115456/. Thus Rust no-ACK behavior is software-specific; do not ask user to rewire based on the old result.
+- User requested hardware pause/unplug and offline Rust work. Stopped board commands; range sweep interrupted by disconnection, defaults restoration not confirmed. IMU mode fix builds but its hardware rerun remains pending. Flight C++ build PASS; GPS/baro bulk build interrupted. Preserve partial sweep raw logs, do not report them as completed checks.
+- Next: return to agent/bringup, compare Wire versus Rust I2C initialization/timing and Pololu versus Rust range initialization, add fake regressions, build/test offline. No uploads until user resumes hardware work.
