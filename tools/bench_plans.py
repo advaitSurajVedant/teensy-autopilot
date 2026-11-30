@@ -331,16 +331,22 @@ PWM = Plan(
 
 # ---------------------------------------------------------------- whole system (flight firmware)
 def system_checks(c):
-    for dev in ("imu", "baro", "airspeed"):
+    for dev in ("imu", "baro", "airspeed", "range", "gps"):
         c.health("run", dev)
     c.rate("run", "imu", 80, 120)
     c.rate("run", "baro", 40, 150)
     c.rate("run", "airspeed", 35, 60)
+    c.rate("run", "gps", 4, 6)
+    c.rate("run", "range", 15, 25)
     c.rate("run", "est", 15, 25, device="none")
     reported = [line.split(",")[-1] for _, line in c.s.meta if line.startswith("#state,")]
     c.custom("end", "state machine reached 'disarmed' (sensors ready)", "disarmed" in reported,
              ",".join(reported) or "none", "disarmed")
-    c.field("run", "pwm", "ch3", "max", 900, 1100, note="throttle stays at its disarmed value")
+    c.field("run", "pwm", "ch3", "min", 1000, 1000, note="motor off")
+    c.field("run", "pwm", "ch3", "max", 1000, 1000, note="motor off")
+    c.field("run", "pwm", "armed", "max", 0, 0, note="no radio: must remain unarmed")
+    c.field("run", "pwm", "ch1", "min", 1500, 1500, note="disarmed surface centred")
+    c.field("run", "pwm", "ch1", "max", 1500, 1500, note="disarmed surface centred")
     c.meta("setup", "#hello,flight", "flight firmware identified")
 
 

@@ -11,6 +11,7 @@ use crate::drivers::DeviceInfo;
 use crate::testkit::prelude::*;
 
 crate::cases!("drivers/i2c":
+    recovery_releases_partial_transfer_and_bounds_stuck_clock,
     schedules_devices_and_counts_per_device,
     rejects_two_devices_on_one_address,
     scan_does_not_read_sensor_payloads,
@@ -143,4 +144,27 @@ fn scan_does_not_read_sensor_payloads() -> TestResult {
     simulate(|addr, w, r| {
         EXPECTED.iter().any(|(a, _)| *a == addr) && w.is_empty() && r.is_empty()
     }).run(sensors_answer_on_the_bus)
+}
+
+fn recovery_releases_partial_transfer_and_bounds_stuck_clock() -> TestResult {
+    struct Lines { scl: bool, sda: bool, pulses: u32, waits: u32, stuck: bool }
+    impl RecoveryLines for Lines {
+        fn scl(&mut self, high: bool) {
+            if high && !self.scl { self.pulses += 1; }
+            self.scl = high;
+        }
+        fn sda(&mut self, high: bool) { self.sda = high; }
+        fn levels(&self) -> (bool, bool) {
+            (self.scl && !self.stuck, self.sda && self.pulses >= 9)
+        }
+        fn delay(&mut self) { self.waits += 1; }
+    }
+    let mut lines = Lines { scl: true, sda: true, pulses: 0, waits: 0, stuck: false };
+    ensure!(clear_bus(&mut lines));
+    ensure_eq!(lines.pulses, 10); // nine recovery clocks and STOP
+    lines.stuck = true;
+    lines.waits = 0;
+    ensure!(!clear_bus(&mut lines));
+    ensure!(lines.waits <= 25, "unbounded clock stretch recovery");
+    Ok(())
 }

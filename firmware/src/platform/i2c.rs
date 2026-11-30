@@ -54,6 +54,43 @@ impl SensorBus {
         Self { inner, errors: 0 }
     }
 
+    /// The controller reset cannot release a slave interrupted mid-byte by an
+    /// upload. Wire has force_clock(); provide the equivalent bounded bus clear.
+    fn clear_physical_bus(&mut self) {
+        use autopilot::drivers::i2c::{clear_bus, RecoveryLines};
+        const SCL: u32 = 1 << 16; // pin 19, GPIO_AD_B1_00
+        const SDA: u32 = 1 << 17; // pin 18, GPIO_AD_B1_01
+        const MASK: u32 = SCL | SDA;
+        const MUX_SCL: usize = 0x401F_80FC;
+        const MUX_SDA: usize = 0x401F_8100;
+        fn read(addr: usize) -> u32 { unsafe { core::ptr::read_volatile(addr as *const u32) } }
+        fn write(addr: usize, value: u32) { unsafe { core::ptr::write_volatile(addr as *mut u32, value) } }
+        // BSP routes these pads to GPIO1, not Arduino's fast GPIO6.
+        const GPIO: usize = 0x401B_8000;
+        struct Lines;
+        impl RecoveryLines for Lines {
+            fn scl(&mut self, high: bool) { write(GPIO + if high { 0x84 } else { 0x88 }, SCL); }
+            fn sda(&mut self, high: bool) { write(GPIO + if high { 0x84 } else { 0x88 }, SDA); }
+            fn levels(&self) -> (bool, bool) {
+                let psr = read(GPIO + 8);
+                (psr & SCL != 0, psr & SDA != 0)
+            }
+            fn delay(&mut self) { super::clock::delay_us(5); }
+        }
+        // Exclusively own pins 18/19 via LPI2C. Their ODE pad bit stays set:
+        // writing HIGH releases the line, never drives against a sensor.
+        let mux = (read(MUX_SCL), read(MUX_SDA));
+        let direction = read(GPIO + 4) & MASK;
+        write(GPIO + 0x84, MASK);
+        write(GPIO + 4, read(GPIO + 4) | MASK);
+        write(MUX_SCL, 5 | 0x10);
+        write(MUX_SDA, 5 | 0x10);
+        clear_bus(&mut Lines);
+        write(MUX_SCL, mux.0);
+        write(MUX_SDA, mux.1);
+        write(GPIO + 4, (read(GPIO + 4) & !MASK) | direction);
+    }
+
     fn recover(&mut self) {
         self.errors = self.errors.wrapping_add(1);
         self.inner.set_controller_enable(false);
@@ -65,6 +102,7 @@ impl SensorBus {
         let saved = CONFIG.map(|offset| unsafe {
             core::ptr::read_volatile((LPI2C1_BASE + offset) as *const u32)
         });
+        self.clear_physical_bus();
         self.inner.reset_controller();
         for (offset, value) in CONFIG.into_iter().zip(saved) {
             unsafe { core::ptr::write_volatile((LPI2C1_BASE + offset) as *mut u32, value) };
