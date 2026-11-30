@@ -6,16 +6,15 @@ Agents (Codex, Gemini) append here as they work; see AGENTS.md. Newest session a
 
 - Branch `agent/bringup`; checkpoint 84b6c45 includes the supplied staged restructure.
 - All ten firmware environments built successfully; initial 105 PC tests passed.
-- Upload retries implemented. First selftest upload succeeded on attempt 2, but
-  no USB CDC port/hello appeared. Second upload failed after all three attempts.
-- Startup panic found: board setup reacquired RTIC-owned peripherals. Fix built;
-  hardware confirmation pending button recovery. Simulated-clock race fix underway.
+- Upload retries committed (3d179d8); isolated simulation clocks (4a47447), 106 PC tests pass.
+- Startup and USB data-endpoint faults fixed and confirmed: two successive
+  selftest uploads each took 2 attempts and each answered #hello on COM4.
+- Next: on-board logic tests, clock/PWM tests, then sensor bring-up.
 
 ## Needs Advait
 
-- Selftest has not enumerated USB after programming. If the loader waits through
-  its three attempts, press the Teensy's program button to restore bootloader mode.
-  Firmware startup/USB needs investigation before blaming sensor wiring.
+- Nothing currently: Advait pressed the button to recover the old startup-panic
+  firmware. Subsequent USB reboot/uploads now work without a button press.
 
 ## Sessions
 
@@ -52,3 +51,20 @@ Agents (Codex, Gemini) append here as they work; see AGENTS.md. Newest session a
   hardware boot confirmation still required.
 - Added a nested SimBoard regression: FAILED before fix (5000 us instead of 50 us),
   demonstrating shared-clock interference without relying on thread scheduling.
+- 4a47447 fixes simulation-clock interference with one Cell-backed clock per run;
+  all 106 PC tests PASS. 3d179d8 adds retrying uploads plus corrected safety rule.
+- Button-assisted recovery: uploader waited without timeout per Advait, failed
+  writing on attempt 1, succeeded on attempt 2. COM4 appeared but serial writes timed out.
+  A no-button upload also succeeded on attempt 2, proving USB reboot worked, but no hello.
+- Found second hardware bug: imxrt-usbd requires bus.configure() after USB reaches
+  Configured. Missing call left bulk endpoints disabled although enumeration/control
+  transfers worked. Added the transition (and reconfiguration after USB reset).
+- Requested verification now PASS twice: uploads with both fixes each succeeded
+  on attempt 2; both answered #hello,selftest,rust,4a47447-dirty on COM4.
+  Neither needed another button press. Evidence in bench_results/setup/:
+  upload-usb-fix-1.log, hello-usb-fix-1.log, upload-usb-fix-2.log, hello-usb-fix-2.log.
+  The second open initially hit Windows' stale COM listing, then succeeded; Link
+  now retries opening for up to 20 s after enumeration.
+- All ten environments also built with the RTIC ownership fix:
+  bench_results/setup/build-startup-all.log. USB endpoint fix verified in selftest;
+  remaining environments will be rebuilt before their hardware runs.

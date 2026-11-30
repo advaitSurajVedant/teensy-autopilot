@@ -57,7 +57,18 @@ class Link:
     def __init__(self, port: str, raw_log: Path):
         import serial  # pyserial
 
-        self.ser = serial.Serial(port, 115200, timeout=0.05)
+        # Windows can list the old COM device briefly after a reboot, before
+        # its replacement is openable. Give enumeration the same 20 s budget
+        # as find_port(), instead of failing immediately after a good upload.
+        deadline = time.monotonic() + 20.0
+        while True:
+            try:
+                self.ser = serial.Serial(port, 115200, timeout=0.05)
+                break
+            except serial.SerialException:
+                if time.monotonic() >= deadline:
+                    raise
+                time.sleep(0.25)
         try:
             self.ser.dtr = True  # Teensy USB serial only sends when DTR is set
         except OSError:

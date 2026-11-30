@@ -48,7 +48,7 @@ mod app {
 
     #[init]
     fn init(cx: init::Context) -> (Shared, Local) {
-        let b = board::init(400, 9600, 460_800);
+        let b = board::init(cx.device, 400, 9600, 460_800);
         Mono::start(cx.core.SYST, teensy4_bsp::board::ARM_FREQUENCY);
         usb::install(usb::UsbSerial::new(b.usb));
         let gps = uart::install(uart::Port::Gps, b.gps_uart);

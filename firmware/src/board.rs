@@ -47,8 +47,8 @@ pub struct Buses {
 }
 
 /// Bring up the board with fixed bus settings (bench firmware).
-pub fn init(i2c_khz: u32, gps_baud: u32, radio_baud: u32) -> Board {
-    let (mut board, pins) = init_with(|sd| {
+pub fn init(instances: impl Into<board::Instances>, i2c_khz: u32, gps_baud: u32, radio_baud: u32) -> Board {
+    let (mut board, pins) = init_with(instances, |sd| {
         (
             sd,
             Buses {
@@ -65,7 +65,7 @@ pub fn init(i2c_khz: u32, gps_baud: u32, radio_baud: u32) -> Board {
 /// Bring up the board, but hand the SD pins to `early` first (servos already
 /// low, clock running). `early` reads the card and returns the bus settings,
 /// so params like i2c.hz and radio.baud from PARAMS.TXT apply at boot.
-pub fn init_with<T>(early: impl FnOnce(SdPins) -> (T, Buses)) -> (Board, T) {
+pub fn init_with<T>(instances: impl Into<board::Instances>, early: impl FnOnce(SdPins) -> (T, Buses)) -> (Board, T) {
     let board::Resources {
         pins,
         lpi2c1,
@@ -79,7 +79,8 @@ pub fn init_with<T>(early: impl FnOnce(SdPins) -> (T, Buses)) -> (Board, T) {
         gpt2,
         usb,
         ..
-    } = board::t41(board::instances());
+    // RTIC has already acquired the peripherals. Taking them again panics before USB.
+    } = board::t41(instances);
 
     // Servo outputs first and low, so nothing twitches during startup.
     // (A pin on the wrong port is caught by .expect() at the first boot.)

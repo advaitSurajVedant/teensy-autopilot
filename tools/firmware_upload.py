@@ -21,7 +21,7 @@ def upload_firmware(environment):
         raise SystemExit("Build/upload failed. Uploads retry three times; if the loader kept waiting, press the Teensy's button.")
 
 
-def upload_hex(loader, rebooter, firmware):
+def upload_hex(loader, rebooter, firmware, timeout=UPLOAD_TIMEOUT_S):
     for attempt in range(1, ATTEMPTS + 1):
         print(f"Teensy upload attempt {attempt}/{ATTEMPTS}", flush=True)
         try:
@@ -33,7 +33,7 @@ def upload_hex(loader, rebooter, firmware):
         try:
             result = subprocess.run(
                 [loader, "--mcu=TEENSY41", "-w", "-s", "-v", firmware],
-                timeout=UPLOAD_TIMEOUT_S, check=False,
+                timeout=timeout, check=False,
             )
             if result.returncode == 0:
                 print(f"Teensy upload succeeded on attempt {attempt}/{ATTEMPTS}", flush=True)
@@ -51,6 +51,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--loader", required=True)
     parser.add_argument("--rebooter", required=True)
+    parser.add_argument("--wait-forever", action="store_true", help="operator-assisted recovery: wait for the button without a timeout")
     parser.add_argument("firmware")
     args = parser.parse_args()
-    raise SystemExit(upload_hex(args.loader, args.rebooter, args.firmware))
+    raise SystemExit(upload_hex(args.loader, args.rebooter, args.firmware,
+                               timeout=None if args.wait_forever else UPLOAD_TIMEOUT_S))

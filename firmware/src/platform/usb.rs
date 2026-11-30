@@ -18,7 +18,7 @@ use cortex_m::interrupt::Mutex;
 use heapless::Deque;
 use teensy4_bsp as bsp;
 use usb_device::bus::UsbBusAllocator;
-use usb_device::device::{StringDescriptors, UsbDevice, UsbDeviceBuilder, UsbVidPid};
+use usb_device::device::{StringDescriptors, UsbDevice, UsbDeviceBuilder, UsbDeviceState, UsbVidPid};
 use usbd_serial::SerialPort;
 
 use bsp::usbd::{BusAdapter, EndpointMemory, EndpointState, Speed};
@@ -36,6 +36,7 @@ pub struct UsbSerial {
     serial: SerialPort<'static, BusAdapter>,
     tx: Deque<u8, TX_SIZE>,
     rx: Deque<u8, 512>,
+    configured: bool,
     pub dropped_lines: u32,
 }
 
@@ -68,19 +69,30 @@ impl UsbSerial {
             serial,
             tx: Deque::new(),
             rx: Deque::new(),
+            configured: false,
             dropped_lines: 0,
         }
     }
 
     /// Services the USB stack, queues received bytes and sends queued output.
     pub fn poll(&mut self) {
-        if self.device.poll(&mut [&mut self.serial]) {
+        self.device.poll(&mut [&mut self.serial]);
+        // imxrt-usbd requires this explicit transition to enable/prime bulk
+        // endpoints. Enumeration and control requests work without it, but
+        // serial reads/writes time out. Repeat after a USB reset/reconfiguration.
+        if self.device.state() == UsbDeviceState::Configured {
+            if !self.configured {
+                self.device.bus().configure();
+                self.configured = true;
+            }
             let mut buf = [0u8; 64];
             if let Ok(n) = self.serial.read(&mut buf) {
                 for &b in &buf[..n] {
                     let _ = self.rx.push_back(b);
                 }
             }
+        } else {
+            self.configured = false;
         }
         if self.serial.line_coding().data_rate() == reboot::REBOOT_BAUD {
             reboot::into_bootloader();

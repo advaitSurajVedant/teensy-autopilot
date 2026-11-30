@@ -53,7 +53,7 @@ mod app {
     #[init]
     fn init(cx: init::Context) -> (Shared, Local) {
         let mut core = cx.core;
-        let b = board::init(400, 9600, 460_800);
+        let b = board::init(cx.device, 400, 9600, 460_800);
         Mono::start(core.SYST, teensy4_bsp::board::ARM_FREQUENCY);
         // The CPU's cycle counter: an independent clock for the clock tests.
         core.DCB.enable_trace();
@@ -126,7 +126,7 @@ mod app {
             }
             .is_ok()
         };
-        let mut board = Board::new(&mut transfer, gps, radio, xshut, clock::now);
+        let mut board = Board::new(&mut transfer, gps, radio, xshut, &clock::now);
         let parts = [autopilot::ALL_TESTS, firmware::FIRMWARE_TESTS];
 
         Mono::delay(1500.millis()).await; // let the PC open the port

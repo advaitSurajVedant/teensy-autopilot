@@ -80,7 +80,7 @@ mod app {
     fn init(cx: init::Context) -> (Shared, Local) {
         // PARAMS.TXT is read before the buses are set up, so reboot-only
         // params from the card (i2c.hz, radio.baud, ...) take effect.
-        let (b, (sd, store, boot_report, boot_applied)) = board::init_with(|pins| {
+        let (b, (sd, store, boot_report, boot_applied)) = board::init_with(cx.device, |pins| {
             let mut store = SettingsStore::new(Settings::default());
             let mut sd = SdLogger::new(pins);
             let mut report = Collect::default();
