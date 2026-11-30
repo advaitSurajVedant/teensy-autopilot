@@ -7,8 +7,8 @@
  MS5611 ─┤ sensors task (owns Wire) ──┐
  MS4525 ─┤                            │ Mailbox<Sample> (latest value)
  VL53L1X┘                             ▼
- GPS ───── gps task (owns Serial1) ──► control task ── FlightCore::step() ──► ServoOutputs (12 ch)
- ELRS ──── radio task (owns Serial2) ─►   (sys.loop_hz)    │
+ GPS ───── gps task (owns Serial2) ──► control task ── FlightCore::step() ──► ServoOutputs (12 ch)
+ ELRS ──── radio task (owns Serial1) ─►   (sys.loop_hz)    │
              ▲  telemetry, params,        │                ▼
              │  arm/disarm requests ──────┘        Mailbox<VehicleState/ControlStatus>
              └──────────────────────────────────────────────┘
@@ -28,7 +28,7 @@ Because it has no RTOS or hardware in it, the unit tests run the same code the a
 
 ## Rules that keep it modular
 
-1. **One owner per bus.** Wire belongs to the sensors task, Serial1 to gps, Serial2 to
+1. **One owner per bus.** Wire belongs to the sensors task, Serial2 to gps, Serial1 to
    radio, USB to the usb task, the SD card to the sd task, the servo outputs to control.
    A driver is only ever called from its owner, so drivers need no locks.
 2. **Drivers never block for long.** Multi-step sequences (resets, conversions) are small

@@ -11,8 +11,8 @@ The Rust branch (`rust/v1`) has the same layout, log format and bench tools.
 | Barometer | MS5611 (GY-63) | I2C 0x77 | 18, 19 |
 | Airspeed | MS4525DO + pitot | I2C 0x28 | 18, 19 |
 | Rangefinder | VL53L1X | I2C 0x29 + XSHUT | 18, 19, 32 |
-| GPS | Adafruit Mini GPS PA1010D | Serial1, NMEA | 0 RX, 1 TX |
-| ELRS receiver | RadioMaster XR1 Nano | Serial2, MAVLink 460800 | 7 RX, 8 TX |
+| GPS | Adafruit Mini GPS PA1010D | Serial2, NMEA | 7 RX, 8 TX |
+| ELRS receiver | RadioMaster XR1 Nano | Serial1, MAVLink 460800 | 0 RX, 1 TX |
 | Logging | microSD | built-in SDIO | 42-47 |
 | Actuators | 12 PWM channels | | 2 3 4 5 6 15 22 23 28 29 36 37 |
 

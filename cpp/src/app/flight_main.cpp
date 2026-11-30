@@ -5,8 +5,8 @@
 //
 //   control  5  sys.loop_hz   FlightCore::step(), owns the servo outputs
 //   sensors  4  every 2 ms    owns Wire: BNO085, MS5611, MS4525DO, VL53L1X
-//   radio    4  every 2 ms    owns Serial2: MAVLink in/out, telemetry
-//   gps      3  every 10 ms   owns Serial1
+//   radio    4  every 2 ms    owns Serial1: MAVLink in/out, telemetry
+//   gps      3  every 10 ms   owns Serial2
 //   usb      2  every 5 ms    owns USB Serial: console in, log lines out, health report
 //   sd       1  when data     owns the SD card: log file, PARAMS.TXT
 //
@@ -58,8 +58,8 @@ ParamRegistry params;
 // ---------------------------------------------------------------- hardware + drivers
 uint8_t gps_rx_buf[1024], radio_rx_buf[2048], radio_tx_buf[2048];
 TeensyI2c i2c(Wire);
-TeensyUart gps_uart(Serial1, gps_rx_buf, sizeof(gps_rx_buf), nullptr, 0);
-TeensyUart radio_uart(Serial2, radio_rx_buf, sizeof(radio_rx_buf), radio_tx_buf, sizeof(radio_tx_buf));
+TeensyUart gps_uart(Serial2, gps_rx_buf, sizeof(gps_rx_buf), nullptr, 0);
+TeensyUart radio_uart(Serial1, radio_rx_buf, sizeof(radio_rx_buf), radio_tx_buf, sizeof(radio_tx_buf));
 
 Bno085 imu(settings.imu);
 Ms5611 baro(i2c, settings.baro);

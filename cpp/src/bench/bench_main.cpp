@@ -78,13 +78,13 @@ Vl53l1x device(config);
 #elif defined(BENCH_GPS)
 constexpr const char* kName = "bench_gps";
 uint8_t rx_buf[1024];
-TeensyUart uart(Serial1, rx_buf, sizeof(rx_buf), nullptr, 0);
+TeensyUart uart(Serial2, rx_buf, sizeof(rx_buf), nullptr, 0);
 GpsConfig config;
 GpsNmea device(uart, config);
 #elif defined(BENCH_RADIO)
 constexpr const char* kName = "bench_radio";
 uint8_t rx_buf[2048], tx_buf[2048];
-TeensyUart uart(Serial2, rx_buf, sizeof(rx_buf), tx_buf, sizeof(tx_buf));
+TeensyUart uart(Serial1, rx_buf, sizeof(rx_buf), tx_buf, sizeof(tx_buf));
 RadioConfig config;
 MavlinkRadio device(uart, config);
 TelemetryConfig telemetry_config;

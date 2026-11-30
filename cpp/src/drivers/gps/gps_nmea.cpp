@@ -39,7 +39,9 @@ void GpsNmea::configure_module(uint32_t now_ms) {
 
 void GpsNmea::begin(uint32_t now_ms) {
     health_.starting(now_ms);
-    baud_ = static_cast<uint32_t>(config_.baud_default);
+    // Restart commands must use the baud the module is currently listening on.
+    if (!started_) baud_ = static_cast<uint32_t>(config_.baud_default);
+    started_ = true;
     uart_.begin(baud_);
     last_sentence_ms_ = now_ms;
     switch_pending_ = false;

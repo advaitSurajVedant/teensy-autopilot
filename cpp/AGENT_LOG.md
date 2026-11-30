@@ -1,0 +1,273 @@
+# Agent log
+
+Agents (Codex, Gemini) append here as they work; see AGENTS.md. Newest session at the bottom.
+
+## Status
+
+- Current branch: `codex/cpp-hardware-comparison`; original C++ branch preserved. Rust checkpoint: `d46b54d` on `agent/bringup`.
+- Rust results: 111 PC tests and 85 on-board logic cases
+  PASS; clock/PWM, barometer and GPS selftests/full benches PASS. All ten firmware builds PASS.
+- Two requested selftest uploads each took 2 attempts and answered #hello on COM4.
+  Every upload path retries automatically (3 total attempts).
+- Fixed startup/USB, clock/PWM timing, I2C recovery/scanning, BNO085 oversized
+  packets, range calibration hangs, and SD startup/console starvation.
+- Flight runs at 100 Hz, stayed unarmed/preflight for a minute, throttle 1000 us,
+  surfaces 1500 us. Integrated bench still FAIL due to missing/unhealthy sensors.
+- IMU and range need hardware follow-up below. GPS now works on pins 7/8
+  after swapping its signals; all ten builds pass with updated IRQ maps and docs.
+
+## Needs Advait
+
+- IMU: BNO085 acknowledges 0x4A and sends its boot packets, but LPI2C loses
+  arbitration. Check short SDA18/SCL19 wiring, common ground and external pull-ups;
+  if sound, investigate the documented BNO085 / i.MX RT10xx I2C timing incompatibility
+  with a logic analyzer or plan an SPI connection. Do not treat this as flight-ready.
+
+- Range: no ACK at 0x29 after XSHUT release. Check VIN/3.3 V and GND, SDA -> 18,
+  SCL -> 19, XSHUT -> 32; measure XSHUT high after reset. Confirm module is VL53L1X.
+  Once it answers, provide a flat target about 30 cm away for the target bench phase.
+- No SD card in Teensy during these runs (Advait says card is in RadioMaster Pocket).
+  SD absence handling is verified; actual card read/write testing remains pending.
+
+## Sessions
+
+## 2026-11-29 23:38 EST - Codex
+
+- Read AGENTS.md and the four project documents. Started step 0.
+- Actual starting HEAD is rust/v1 at 39d65b2, not 85e69b5 as the old Status said. The parts restructure is already staged (many files); preserving that existing work and unrelated untracked files.
+- Created agent/bringup from rust/v1, carrying the existing working tree without rewriting history.
+- Rust 1.97.0 ARM64 host and thumbv7em target installed; PlatformIO 6.2.0 available. Default python is MSYS Python without pyserial; checking the existing project venv.
+
+- Step 0 PASS: all 105 PC tests on Windows ARM64 after normalizing diagnostic path separators in Fail::Display. Existing tests caught two failures from Windows backslashes; no tests weakened. Output: bench_results/setup/pc-setup.log.
+- USB: no CDC serial port yet, but Windows sees VID_16C0/PID_0478 (Teensy bootloader), so upload can proceed.
+- Fixed scripts/pio_cargo.py to register the checkprogsize alias required by the Teensy HEX builder. Flight now builds successfully.
+- First checkpoint includes the already-staged parts restructure supplied at session start, plus the path-format and build-hook fixes, to establish a reproducible baseline on agent/bringup. Unrelated untracked files are left alone.
+- Step 1 PASS: flight, selftest, and all eight bench environments. Build log:
+  bench_results/setup/build-all.log (flight was verified separately).
+- User priority: added three upload attempts with 3 s gaps and bounded loader waits,
+  shared by tools/test.py, tools/bench.py, and direct pio uploads. Four mocked retry
+  tests pass. Verification upload 1 succeeded on attempt 2 (first failed writing);
+  no CDC serial port appeared within 20 s, so hello NOT confirmed. Evidence:
+  bench_results/setup/upload-verify-1.log. Second upload underway.
+- Corrected AGENTS.md rule 5 per Advait: disarmed surfaces at 1500 us are correct,
+  throttle/motor must stay <=1000 us. No output-default or arming changes were made.
+- PC rerun: 104/105, fake airspeed test got 19 rather than 20 samples. SimBoard
+  currently resets a single global clock across parallel tests; investigating that race.
+- Priority verification upload 2 FAILED after 3/3 timed-out loader attempts;
+  no hello. Evidence: bench_results/setup/upload-verify-2.log. Both requested
+  verification cycles were attempted, but the two successful hello checks remain blocked.
+- Found deterministic startup panic: RTIC calls BSP Peripherals::steal(), which
+  calls board::instances(); our board::init_with called board::instances() again.
+  BSP asserts on the second call, before USB initialization. Passed cx.device
+  through board::init/init_with in flight, bench and selftest. Fixed selftest builds
+  (bench_results/setup/build-startup-fix.log). Cannot fake this ownership assertion;
+  hardware boot confirmation still required.
+- Added a nested SimBoard regression: FAILED before fix (5000 us instead of 50 us),
+  demonstrating shared-clock interference without relying on thread scheduling.
+- 4a47447 fixes simulation-clock interference with one Cell-backed clock per run;
+  all 106 PC tests PASS. 3d179d8 adds retrying uploads plus corrected safety rule.
+- Button-assisted recovery: uploader waited without timeout per Advait, failed
+  writing on attempt 1, succeeded on attempt 2. COM4 appeared but serial writes timed out.
+  A no-button upload also succeeded on attempt 2, proving USB reboot worked, but no hello.
+- Found second hardware bug: imxrt-usbd requires bus.configure() after USB reaches
+  Configured. Missing call left bulk endpoints disabled although enumeration/control
+  transfers worked. Added the transition (and reconfiguration after USB reset).
+- Requested verification now PASS twice: uploads with both fixes each succeeded
+  on attempt 2; both answered #hello,selftest,rust,4a47447-dirty on COM4.
+  Neither needed another button press. Evidence in bench_results/setup/:
+  upload-usb-fix-1.log, hello-usb-fix-1.log, upload-usb-fix-2.log, hello-usb-fix-2.log.
+  The second open initially hit Windows' stale COM listing, then succeeded; Link
+  now retries opening for up to 20 s after enumeration.
+- All ten environments also built with the RTIC ownership fix:
+  bench_results/setup/build-startup-all.log. USB endpoint fix verified in selftest;
+  remaining environments will be rebuilt before their hardware runs.
+- d1762de fixes RTIC peripheral ownership, USB bulk endpoint setup, and Windows COM-open race. Step 2 PASS: 80/80 logic cases on Teensy, report bench_results/selftest/20261129-235108/. app/hundred_cycles: 0.03 ms (see report.json for exact microseconds). Running clock and PWM next using the already-uploaded selftest.
+- Step 3 initially FAIL: GPT time was 24x slow (DWT measured 239995 us while GPT reported 10000); PWM appeared 42 us. BSP PERCLK is already 1 MHz. Fixed GPT divider to derive from PERCLK_FREQUENCY. All 3 clock tests now PASS: bench_results/selftest/20261129-235208/.
+- Reran all 80 logic tests with corrected clock: PASS, bench_results/selftest/20261129-235218/. app/hundred_cycles is 600 us (the earlier 25 us was invalid due to the clock bug).
+- PWM still FAIL after clock correction: 1017 us vs 1000 +/-10, repeated in bench_results/selftest/20261129-235217/ and 20261129-235250/. Relative PIT reload adds register/handler time every edge; switched to absolute edge deadlines and removed a duplicate LDVAL subtraction (HAL already subtracts one). Hardware rerun underway.
+- Windows CP1252 stdout crashed when printing the failed approximately-equal assertion before reports could be saved. test.py and bench.py now escape unrepresentable console characters; report content remains UTF-8.
+- PWM PASS with unchanged 10 us width / 50 us period tolerances: bench_results/selftest/20261129-235423/. Proceeding to step 4.
+- 3464d60 commits the clock/PWM fixes and console encoding protection.
+- I2C FAIL: nothing answered, bench_results/selftest/20261129-235440/.
+  MS5611 FAIL: no samples, bench_results/selftest/20261129-235441/.
+  Diagnostic rerun bench_results/selftest/20261129-235544/ reports status
+  33554433 (0x02000001: BUS_BUSY plus transmit-ready), before any address
+  transfer. Need to check pad levels/pull-ups and controller recovery next;
+  do not yet blame individual sensors. Selftest diagnostic additions are uncommitted.
+- 2026-11-30: tool session resumed with no Teensy enumerated; Advait confirmed
+  it is unplugged. Further hardware steps blocked on reconnection.
+
+## 2026-11-30 10:54 EST - Codex (continued after reconnect)
+
+- Reconnected COM4; preceding upload exhausted its retries while unplugged.
+  New upload succeeded on attempt 2. Scan found only 0x4A:
+  bench_results/selftest/20261130-105453/. Baro/IMU/range/GPS selftests then failed:
+  20261130-105511, 105512, 105540, 105542 under bench_results/selftest/.
+- Baro bench PASS 17/17: bench_results/baro/20261130-105606/. Pressure ~98.5 kPa,
+  default ~69-70 Hz and OSR256 ~208 Hz, no device errors. This proves baro wiring
+  works and makes the preceding scan/recovery behavior suspect.
+- Fresh selftest MS5611 PASS: bench_results/selftest/20261130-105754/.
+- Added scan regression requiring address-only probes (no payload consumption),
+  confirmed FAIL before fix. Switched both scan paths from byte reads to empty
+  writes; all 107 PC tests PASS (bench_results/setup/pc-scan.log).
+- Hardware empty-write scan revealed alternating phantom ACKs after NACKs
+  (bench_results/selftest/20261130-105756/); MS5611 afterward still PASS (105757).
+  Investigating LPI2C recovery: flush/disable was not a full controller reset.
+  Added reset with timing-register preservation and a bounded bus-idle wait;
+  hardware validation pending. Temporary GPIO PSR diagnostic was inconclusive
+  and removed; selftest now records the first five raw controller error statuses.
+- I2C recovery validation PASS for connected devices: scan now finds [0x4A,0x77], missing only unwired airspeed (expected FAIL unchanged), bench_results/selftest/20261130-105946/. IMU still produces no reports (105947); debugging its protocol next. All 107 PC tests PASS before checkpoint.
+
+## 2026-11-30 11:15 EST - Codex
+
+- Advait reconnected the Teensy; resumed hardware work. I2C scan/recovery fix is
+  committed as 1c1ff9b. Barometer remains verified; IMU investigation follows.
+- Found BNO085 boot advertisement is 276 bytes, larger than the old 252-byte read.
+  Added a regression (failed before fix), drain oversized packets in 28-byte payload
+  chunks with repeated SHTP headers removed, and test normal multi-chunk assembly.
+- Hardware at 400 kHz still fails with ARBITRATION_LOST (0x801), including
+  bench_results/selftest/20261130-110839/. At 100 kHz startup drains correctly but
+  only 12 samples arrive before arbitration errors (20261130-110917).
+- Explicit Wire-style pad settings + 125 ns glitch filter did not fix it:
+  20261130-111245 (400 kHz, no samples), 20261130-111322 (100 kHz, 5 samples).
+  Removed those experimental settings and temporary packet trace; retained default
+  400 kHz. No hardware assertions weakened.
+- Adafruit explicitly lists BNO085 I2C timing/clock-stretch incompatibility with
+  i.MX RT10xx: https://learn.adafruit.com/i2c-addresses/troublesome-chips . This is
+  consistent with the observed arbitration errors, not proof of a wiring defect.
+- Fixed IMU bench unattended mode: initial still phase was skipped because it
+  followed an operator prompt. Moved the initial placement instruction to setup;
+  optional rotation still needs an operator. Rerunning full automatic bench.
+
+- IMU automatic bench still FAIL (3/13), bench_results/imu/20261130-111414/.
+  All 109 PC tests PASS; packet regression also passed on the board. Moving to range/GPS.
+- 68c0498 commits BNO085 chunked reads and the IMU automatic-bench phase fix.
+- Range selftest still NACKs 0x29 (status 0x03000400):
+  bench_results/selftest/20261130-111505/. Pin 32 maps to GPIO2 B0_12 as expected;
+  XSHUT reset/release and 100 ms boot deadline reviewed. Range bench FAIL 3/8:
+  bench_results/range/20261130-111535/. Target phase skipped (operator needed);
+  slow phase still recorded no samples. Physical target verification remains pending.
+- GPS selftest FAIL: bench_results/selftest/20261130-111520/. GPS bench FAIL 6/11:
+  bench_results/gps/20261130-111614/, zero received bytes across both phases.
+  Checked LPUART6, pin 0 RX/pin 1 TX, 9600 baud, RX interrupt bindings and HAL
+  configuration. Need physical signal/power checks before blaming parser/rate logic.
+- Reproduced ULD calibration busy-wait with a fake that eventually becomes ready:
+  regression FAIL before fix (bench_results/setup/pc-range-before.log). Split init
+  into register setup and polled calibration with 500 ms timeout; all 110 PC tests
+  PASS (pc-range-after.log). Board calibration regression PASS; real device still
+  does not acknowledge. No test limits changed.
+
+- Advait confirmed GPS is powered at 3.3 V with GPS RX on pin 7 and TX on 8: this
+  differs from expected TX -> 0 / RX -> 1 and explains absent GPS input. Told him
+  the expected wiring. Range XSHUT32, VIN3.3V/GND and shared IMU I2C bus match
+  the intended wiring; still need continuity/voltage/address checks for range.
+- 6f2b590 commits bounded range calibration. Latest board run:
+  bench_results/selftest/20261130-111741/ (4 logic PASS; missing range FAIL).
+- All 84 updated board logic cases PASS: bench_results/selftest/20261130-111827/;
+  app/hundred_cycles 590 us. All ten firmware environments rebuilt successfully:
+  bench_results/setup/build-final-all.log.
+- Flight first appeared to fail boot: no USB within the host discovery timeout
+  (bench_results/setup/bench-system.log). It eventually enumerated; SD acquisition
+  retries were taking tens of seconds and its equal-priority task starved console.
+  Initial system report had no parsed data: bench_results/system/20261130-112001/.
+- Bounded SD acquisition to 2 s with a real-clock SPI deadline, and raised console
+  priority above SD. Upload succeeded on attempt 2, USB now answers promptly.
+  System report bench_results/system/20261130-112110/: 10/17, failures from IMU,
+  unwired airspeed and remaining preflight; baro ~90 Hz, 0 errors; estimator 20 Hz.
+- One-minute flight validation: bench_results/system/20261130-flight-minute/.
+  5999 control records over 59.98 s (100 Hz), max computation 8 us, missed counter
+  unchanged at 1 throughout. Armed always 0, throttle always 1000 us, surface1
+  always 1500 us. Console arm request explicitly refused (console arming disabled);
+  no arming settings changed. Initial defaults restored after rate measurement.
+- User now requests GPS on pins 7/8 because wires cannot reach 0/1. Implementing
+  this next, with TX/RX crossing explained; future radio will move to Serial1.
+
+- Implemented requested GPS remap: LPUART4 / Serial2 pins 7 RX, 8 TX, including
+  IRQ bindings in flight, selftest and bench. Future radio moved to LPUART6 /
+  Serial1 pins 0 RX, 1 TX. Updated wiring, test diagnostics and AGENTS.md.
+- GPS remap selftest uploaded on attempt 2 and answered #hello on COM4;
+  report bench_results/selftest/20261130-112517/: four logic PASS, real GPS FAIL
+  (no NMEA yet; signal-wire reversal still needs correcting). Board currently
+  runs this selftest firmware. No radio is connected.
+- Final host validation: all 110 PC tests PASS (bench_results/setup/pc-remap-final.log),
+  all four upload-retry regression tests PASS (upload-retries-final.log); Python
+  tool syntax and git diff whitespace checks PASS. All three firmware IRQ maps
+  match the new UART owners. No stale GPS/Serial1 wiring remains in active docs.
+- All plan steps have been attempted; successful portions and hardware blockers
+  are recorded above. Further meaningful sensor verification needs the physical
+  wiring actions under Needs Advait. No failed hardware assertions were weakened.
+
+- GPS remap: all ten environments PASS, bench_results/setup/build-gps-remap-all.log.
+  Advait supplied a wiring photo; IMU and GPS power LEDs are lit. Range wiring is
+  partially obscured beneath GPS; photo alone cannot verify end-to-end continuity.
+
+## 2026-11-30 11:28 EST - Codex
+
+- Advait swapped GPS signals: TX -> Teensy 7, RX -> Teensy 8. GPS remap committed
+  as 073e8da. Reran the existing selftest without upload: all 5 PASS, including
+  real NMEA reception in 164.12 ms. Report: bench_results/selftest/20261130-112802/.
+- GPS bench upload succeeded on attempt 2 and identified bench_gps over COM4.
+  Recording both default 5 Hz and configured 1 Hz phases next.
+- GPS full bench PASS 11/11: bench_results/gps/20261130-112819/. Measured 5 Hz
+  default and 1 Hz after command, no gaps, zero checksum errors during the default
+  phase (140 valid sentences, 6159 bytes). No position fix indoors, as expected;
+  satellite acquisition is not established by this bench. Checking flight integration.
+- Flight integration GPS PASS: bench_results/system/20261130-112924/ shows 5 Hz,
+  health ok and zero driver errors; system still fails on IMU/unwired airspeed.
+- Found imxrt-hal 0.6.1 Status::from_registers does not mask FIFO before shifting;
+  TXEMPT aliases STAT OR and falsely increments UART overrun counts per byte.
+  Read actual STAT for that counter, and avoid reading DATA when RX is empty.
+  Hardware before: 11962 overruns for 11921 bytes. After: counter remains 2 from
+  startup across 486..11926 received bytes, zero additional UART errors, GPS 5 Hz.
+  Evidence: bench_results/system/20261130-113133/. External dependency unchanged.
+- Added GPS baud restart regression; FAIL before fix (9600 vs expected 57600).
+  begin() now retains the current baud when restarting, so a change back to 9600
+  is sent at the speed the module still uses. All 111 PC tests PASS and all 6 GPS
+  board tests PASS: bench_results/selftest/20261130-113303/.
+- User requests wider configuration testing, supported/verified ranges documented,
+  and individual visual reports. Preparing reproducible configuration sweeps and
+  reports that distinguish passing devices from unresolved IMU/range failures.
+
+## 2026-11-30 11:43 EST - Codex
+
+- Added tools/config_sweep.py for reproducible frequency/configuration sweeps with
+  recorded restoration to defaults; tools/quick_reports.py creates individual
+  PNG/HTML cards from raw report/CSV evidence. Added docs/SENSOR_CONFIGURATIONS.md
+  with exact discrete values, default settings, commands and verification limits.
+- GPS sweep PASS 70/70: bench_results/gps/20261130-113456-config/. Tested 1/2/5/10 Hz;
+  9600/19200/38400/57600/115200 baud; returned to 9600/5 Hz successfully. No fix indoors.
+- Barometer sweep PASS 64/64: bench_results/baro/20261130-113750-config/. All five
+  OSRs (4096,2048,1024,512,256) yielded ~69,104,139,208,208 Hz. Temperature cadences
+  1/10/100 yielded ~42/76/83 Hz. Defaults restored. Absolute calibration not tested.
+- Range sweep still FAIL: bench_results/range/20261130-114032-config/; no samples
+  across short/long modes and 20/50/100/200 ms budgets. No checks weakened.
+- Added selftest #xshut diagnostics. First PSR read falsely appeared low because
+  GPIO's input path was disabled; enabled SION on pin 32 for actual pad readback.
+  bench_results/selftest/20261130-114226/ confirms requested low/high matches actual
+  0/1 at Teensy pin 32; I2C still NACKs 0x29. Thus reset GPIO works at the MCU;
+  continuity to sensor XSHUT and VIN/GND/SDA/SCL at the sensor remain to be checked.
+- Corrected range.mode help text: ULD supports short/long; value 1 aliases long,
+  it is not a third medium mode. Behavior unchanged, documentation now accurate.
+- Installed matplotlib into the project venv to generate plots; previous venv
+  lacked it. GPS/baro visual cards rendered and visually checked. IMU sweep running.
+
+- Final IMU sweep FAIL 7/30: bench_results/imu/20261130-114332-config/; only four
+  samples at 200 Hz, no sustained stream at any tested setting. Five individual
+  PNG/HTML cards generated under bench_results/reports/20261130/ and visually checked.
+- Improved PWM validation to sample the actual pin-2 pad (SION enabled), not only
+  its output latch. Board test PASS with unchanged timing tolerances:
+  bench_results/selftest/20261130-114530/. Clock PASS (114529), all 85 logic cases
+  PASS (114510), app/hundred_cycles 600 us. All ten final firmware builds PASS:
+  bench_results/setup/build-config-final-all.log. All 111 PC tests PASS.
+- User now explicitly requests switching to C++ and its established libraries to
+  compare hardware behavior. Checkpointing all Rust work and reports first, then
+  creating a working branch based on cpp-freertos/v1. The original C++ branch will
+  be preserved; this request supersedes the earlier Rust-only branch restriction.
+
+## 2026-11-30 - Codex: C++ comparison
+
+- Switched to C++ at user request, preserving Rust evidence and original branches.
+- Carried upload retries and Windows host fixes across; GPS remapped to Serial2 pins 7/8 in bench and flight.
+- C++ host suite PASS: 34 tests, zero failures.
+- C++ IMU upload succeeded on attempt 2, answered hello on COM4. Full stationary bench PASS 13/13: bench_results/imu/20261130-115217/. Sustained 100/50 Hz on unchanged wiring, unlike Rust; this isolates a Rust/platform integration issue for IMU streaming. Motion/calibration not yet tested.
+- Found C++ has the same GPS restart-baud bug as old Rust. New fake regression failed before fix (35 tests, 1 failure), passed after preserving current module baud on restart (35/35). Logs: bench_results/setup/cpp-host-regression-before.log and cpp-host-fixed.log.

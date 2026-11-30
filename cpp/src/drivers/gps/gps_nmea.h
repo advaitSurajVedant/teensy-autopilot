@@ -46,6 +46,7 @@ private:
     uint32_t last_sentence_ms_ = 0;
     uint32_t switch_at_ms_ = 0;  // when to move our UART to the target baud
     bool switch_pending_ = false;
+    bool started_ = false;
     uint32_t last_published_time_ = 0xFFFFFFFF;
 };
 

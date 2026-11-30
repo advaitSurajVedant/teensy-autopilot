@@ -302,3 +302,21 @@ TEST(servo_duty_math) {
     CHECK(servo::pulse_to_duty(1000, 400, 15) == 13107);
     CHECK(servo::pulse_to_duty(2500, 400, 15) == 32767);  // clamped below full scale
 }
+
+TEST(gps_restart_preserves_module_baud) {
+    fake::Uart uart;
+    GpsConfig config;
+    config.baud_target = 57600;
+    GpsNmea gps(uart, config);
+    gps.begin(0);
+    gps.poll(200);
+    CHECK(uart.baud == 57600);
+    uart.tx.clear();
+    config.baud_target = 9600;
+    gps.begin(300);
+    CHECK(uart.baud == 57600);  // command must reach the module at its current baud
+    const std::string sent(uart.tx.begin(), uart.tx.end());
+    CHECK(sent.find("$PMTK251,9600") != std::string::npos);
+    gps.poll(500);
+    CHECK(uart.baud == 9600);
+}

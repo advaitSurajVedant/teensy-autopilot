@@ -6,13 +6,13 @@
 
 namespace ap::board {
 
-// GPS, J4: Adafruit Mini GPS (PA1010D) on hardware Serial1 (RX1 = 0, TX1 = 1).
-constexpr uint8_t kGpsRxPin = 0;
-constexpr uint8_t kGpsTxPin = 1;
+// GPS, J4: Adafruit Mini GPS (PA1010D) on hardware Serial2 (RX2 = 7, TX2 = 8).
+constexpr uint8_t kGpsRxPin = 7;
+constexpr uint8_t kGpsTxPin = 8;
 
-// ELRS receiver, J3: RadioMaster XR1 Nano (MAVLink) on Serial2 (RX2 = 7, TX2 = 8).
-constexpr uint8_t kRadioRxPin = 7;
-constexpr uint8_t kRadioTxPin = 8;
+// ELRS receiver, J3: RadioMaster XR1 Nano (MAVLink) on Serial1 (RX1 = 0, TX1 = 1).
+constexpr uint8_t kRadioRxPin = 0;
+constexpr uint8_t kRadioTxPin = 1;
 
 // I2C sensors, J5-J8: BNO085, MS5611, MS4525DO, VL53L1X on Wire (SDA = 18, SCL = 19).
 constexpr uint8_t kI2cSdaPin = 18;
