@@ -138,3 +138,10 @@ bench_sd:   sdtest
 bench_pwm:  arm  disarm  pwm <ch|all> <us|off>  sweep <ch|all>
 flight:     save  state  arm/disarm (only with sys.console_arm 1)
 ```
+
+## Configuration sweeps and quick visual reports
+
+See [SENSOR_CONFIGURATIONS.md](SENSOR_CONFIGURATIONS.md) for supported values, defaults,
+actual tested configurations, wiring, and commands to reproduce per-device PNG/HTML reports.
+The report index is `bench_results/reports/20261130/index.html`; raw evidence remains
+next to each bench run. Failed hardware remains marked FAIL.

@@ -133,13 +133,13 @@ pub fn emergency_all_low() {
     }
 }
 
-/// The level an output pin is driving right now (for the board tests).
+/// Actual pad level (requires SION; board setup enables it for test channel 1).
 pub fn output_is_high(channel: usize) -> bool {
     cortex_m::interrupt::free(|cs| {
         PWM.borrow(cs)
             .borrow()
             .as_ref()
-            .and_then(|p| p.pins.get(channel).map(|pin| pin.is_set()))
+            .and_then(|p| p.pins.get(channel).map(|pin| pin.is_pad_high()))
             .unwrap_or(false)
     })
 }

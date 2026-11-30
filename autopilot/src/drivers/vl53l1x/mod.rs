@@ -33,7 +33,7 @@ impl Default for Vl53l1xConfig {
     }
 }
 crate::impl_params!(Vl53l1xConfig {
-    distance_mode: Int "range.mode" [0, 2] RESTART "0 short, 1 medium, 2 long",
+    distance_mode: Int "range.mode" [0, 2] RESTART "0 short, 1/2 long (ULD)",
     budget_ms: Int "range.budget_ms" [20, 500] RESTART "timing budget",
     period_ms: Int "range.period_ms" [20, 1000] RESTART "measurement period",
 });

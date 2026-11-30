@@ -104,13 +104,15 @@ tools/                    test.py (run any part's tests), bench.py (bring-up + r
 | add a peripheral | [docs/ADDING_A_PERIPHERAL.md](docs/ADDING_A_PERIPHERAL.md) |
 | anything | then run its tests: `python tools/test.py <part>` (and `--board`) |
 
+Sensor settings and measured configuration coverage: [docs/SENSOR_CONFIGURATIONS.md](docs/SENSOR_CONFIGURATIONS.md).
+
 More: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Why C++ is the primary branch for V0:
 `docs/RUST_VS_CPP.md` on the `cpp-freertos/v1` branch.
 
 ## Status
 
-All ten Teensy firmware environments build. 110 tests pass on the Windows PC,
-and 84 logic cases pass unchanged on the Teensy. Hardware clock and PWM tests
+All ten Teensy firmware environments build. 111 tests pass on the Windows PC,
+and 85 logic cases pass unchanged on the Teensy. Hardware clock and PWM tests
 pass; the barometer and GPS pass their selftests and full benches. USB startup/reboot, I2C
 recovery, and bounded sensor/SD startup have been exercised on the board.
 

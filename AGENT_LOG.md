@@ -4,7 +4,7 @@ Agents (Codex, Gemini) append here as they work; see AGENTS.md. Newest session a
 
 ## Status
 
-- Working on `agent/bringup`; no pushes. 110 PC tests and 84 on-board logic cases
+- Working on `agent/bringup`; no pushes. 111 PC tests and 85 on-board logic cases
   PASS; clock/PWM, barometer and GPS selftests/full benches PASS. All ten firmware builds PASS.
 - Two requested selftest uploads each took 2 attempts and answered #hello on COM4.
   Every upload path retries automatically (3 total attempts).
@@ -226,3 +226,39 @@ Agents (Codex, Gemini) append here as they work; see AGENTS.md. Newest session a
 - User requests wider configuration testing, supported/verified ranges documented,
   and individual visual reports. Preparing reproducible configuration sweeps and
   reports that distinguish passing devices from unresolved IMU/range failures.
+
+## 2026-11-30 11:43 EST - Codex
+
+- Added tools/config_sweep.py for reproducible frequency/configuration sweeps with
+  recorded restoration to defaults; tools/quick_reports.py creates individual
+  PNG/HTML cards from raw report/CSV evidence. Added docs/SENSOR_CONFIGURATIONS.md
+  with exact discrete values, default settings, commands and verification limits.
+- GPS sweep PASS 70/70: bench_results/gps/20261130-113456-config/. Tested 1/2/5/10 Hz;
+  9600/19200/38400/57600/115200 baud; returned to 9600/5 Hz successfully. No fix indoors.
+- Barometer sweep PASS 64/64: bench_results/baro/20261130-113750-config/. All five
+  OSRs (4096,2048,1024,512,256) yielded ~69,104,139,208,208 Hz. Temperature cadences
+  1/10/100 yielded ~42/76/83 Hz. Defaults restored. Absolute calibration not tested.
+- Range sweep still FAIL: bench_results/range/20261130-114032-config/; no samples
+  across short/long modes and 20/50/100/200 ms budgets. No checks weakened.
+- Added selftest #xshut diagnostics. First PSR read falsely appeared low because
+  GPIO's input path was disabled; enabled SION on pin 32 for actual pad readback.
+  bench_results/selftest/20261130-114226/ confirms requested low/high matches actual
+  0/1 at Teensy pin 32; I2C still NACKs 0x29. Thus reset GPIO works at the MCU;
+  continuity to sensor XSHUT and VIN/GND/SDA/SCL at the sensor remain to be checked.
+- Corrected range.mode help text: ULD supports short/long; value 1 aliases long,
+  it is not a third medium mode. Behavior unchanged, documentation now accurate.
+- Installed matplotlib into the project venv to generate plots; previous venv
+  lacked it. GPS/baro visual cards rendered and visually checked. IMU sweep running.
+
+- Final IMU sweep FAIL 7/30: bench_results/imu/20261130-114332-config/; only four
+  samples at 200 Hz, no sustained stream at any tested setting. Five individual
+  PNG/HTML cards generated under bench_results/reports/20261130/ and visually checked.
+- Improved PWM validation to sample the actual pin-2 pad (SION enabled), not only
+  its output latch. Board test PASS with unchanged timing tolerances:
+  bench_results/selftest/20261130-114530/. Clock PASS (114529), all 85 logic cases
+  PASS (114510), app/hundred_cycles 600 us. All ten final firmware builds PASS:
+  bench_results/setup/build-config-final-all.log. All 111 PC tests PASS.
+- User now explicitly requests switching to C++ and its established libraries to
+  compare hardware behavior. Checkpointing all Rust work and reports first, then
+  creating a working branch based on cpp-freertos/v1. The original C++ branch will
+  be preserved; this request supersedes the earlier Rust-only branch restriction.

@@ -85,8 +85,11 @@ pub fn init_with<T>(instances: impl Into<board::Instances>, early: impl FnOnce(S
     // Servo outputs first and low, so nothing twitches during startup.
     // (A pin on the wrong port is caught by .expect() at the first boot.)
     const PORT: &str = "servo pin on the wrong GPIO port";
+    // PWM selftest observes the pad, not merely the output latch.
+    let mut pwm_probe = pins.p2;
+    bsp::hal::iomuxc::set_sion(&mut pwm_probe);
     let servo_pins = [
-        gpio4.output(pins.p2).expect(PORT),
+        gpio4.output(pwm_probe).expect(PORT),
         gpio4.output(pins.p3).expect(PORT),
         gpio4.output(pins.p4).expect(PORT),
         gpio4.output(pins.p5).expect(PORT),
@@ -141,7 +144,11 @@ pub fn init_with<T>(instances: impl Into<board::Instances>, early: impl FnOnce(S
     let gps_uart = Uart::new(board::lpuart(lpuart4, pins.p8, pins.p7, gps_baud));
     let radio_uart = Uart::new(board::lpuart(lpuart6, pins.p1, pins.p0, radio_baud));
 
-    let xshut = gpio2.output(pins.p32).expect("xshut port");
+    // Keep the input path enabled so selftest can observe the actual reset pad,
+    // rather than only the GPIO output latch.
+    let mut reset_pin = pins.p32;
+    bsp::hal::iomuxc::set_sion(&mut reset_pin);
+    let xshut = gpio2.output(reset_pin).expect("xshut port");
     xshut.clear();
 
     let led = gpio2.output(pins.p13).expect("led port");

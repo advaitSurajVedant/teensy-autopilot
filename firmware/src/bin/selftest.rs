@@ -42,6 +42,33 @@ mod app {
         xshut: Output,
     }
 
+    /// Record the physical pad level as well as the requested reset state.
+    /// This distinguishes a pin/configuration fault from a missing I2C sensor.
+    struct ResetPin<'a>(&'a mut Output);
+    impl embedded_hal::digital::ErrorType for ResetPin<'_> {
+        type Error = core::convert::Infallible;
+    }
+    impl embedded_hal::digital::OutputPin for ResetPin<'_> {
+        fn set_low(&mut self) -> Result<(), Self::Error> {
+            self.0.clear();
+            self.report(false);
+            Ok(())
+        }
+        fn set_high(&mut self) -> Result<(), Self::Error> {
+            self.0.set();
+            self.report(true);
+            Ok(())
+        }
+    }
+    impl ResetPin<'_> {
+        fn report(&self, requested: bool) {
+            clock::delay_us(2); // allow the pad to settle before sampling PSR
+            let mut line = LogLine::start("#xshut", clock::now());
+            line.b(requested).b(self.0.is_pad_high());
+            usb::UsbLog.line(&mut line);
+        }
+    }
+
     #[shared]
     struct Shared {}
 
@@ -137,7 +164,8 @@ mod app {
             }
             result.is_ok()
         };
-        let mut board = Board::new(&mut transfer, gps, radio, xshut, &clock::now);
+        let mut reset = ResetPin(xshut);
+        let mut board = Board::new(&mut transfer, gps, radio, &mut reset, &clock::now);
         let parts = [autopilot::ALL_TESTS, firmware::FIRMWARE_TESTS];
 
         Mono::delay(1500.millis()).await; // let the PC open the port
