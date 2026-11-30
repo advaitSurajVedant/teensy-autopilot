@@ -134,3 +134,18 @@ Agents (Codex, Gemini) append here as they work; see AGENTS.md. Newest session a
 
 - IMU automatic bench still FAIL (3/13), bench_results/imu/20261130-111414/.
   All 109 PC tests PASS; packet regression also passed on the board. Moving to range/GPS.
+- 68c0498 commits BNO085 chunked reads and the IMU automatic-bench phase fix.
+- Range selftest still NACKs 0x29 (status 0x03000400):
+  bench_results/selftest/20261130-111505/. Pin 32 maps to GPIO2 B0_12 as expected;
+  XSHUT reset/release and 100 ms boot deadline reviewed. Range bench FAIL 3/8:
+  bench_results/range/20261130-111535/. Target phase skipped (operator needed);
+  slow phase still recorded no samples. Physical target verification remains pending.
+- GPS selftest FAIL: bench_results/selftest/20261130-111520/. GPS bench FAIL 6/11:
+  bench_results/gps/20261130-111614/, zero received bytes across both phases.
+  Checked LPUART6, pin 0 RX/pin 1 TX, 9600 baud, RX interrupt bindings and HAL
+  configuration. Need physical signal/power checks before blaming parser/rate logic.
+- Reproduced ULD calibration busy-wait with a fake that eventually becomes ready:
+  regression FAIL before fix (bench_results/setup/pc-range-before.log). Split init
+  into register setup and polled calibration with 500 ms timeout; all 110 PC tests
+  PASS (pc-range-after.log). Board calibration regression PASS; real device still
+  does not acknowledge. No test limits changed.

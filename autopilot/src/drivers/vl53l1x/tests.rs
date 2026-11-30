@@ -10,6 +10,7 @@ use crate::testkit::prelude::*;
 crate::cases!("drivers/vl53l1x":
     boots_configures_and_measures,
     missing_sensor_faults_and_retries,
+    calibration_yields_and_times_out,
     board_test_passes_on_a_fake_chip;
     on_board: measures_a_distance,
 );
@@ -20,6 +21,32 @@ struct Chip {
     regs: [u8; 512],
     distance_mm: u16,
     range_status: u8,
+}
+
+fn calibration_yields_and_times_out() -> TestResult {
+    let mut chip = Chip::new(300);
+    let reads = Cell::new(0);
+    let mut bus = FakeI2c::new(|a, w, r| {
+        let ok = chip.handle(a, w, r);
+        if w == [0, 0x31] && !r.is_empty() {
+            reads.set(reads.get() + 1);
+            // Eventually ready so the old blocking implementation fails the
+            // assertion instead of hanging the PC test indefinitely.
+            if reads.get() < 20 { r[0] ^= 1; }
+        }
+        ok
+    });
+    let pin = Cell::new(true);
+    let mut dev = Vl53l1x::new(FakePin(&pin));
+    dev.begin(ms(0));
+    dev.poll(&mut bus, ms(10)); // release reset
+    dev.poll(&mut bus, ms(12)); // boot and begin calibration
+    ensure!(reads.get() <= 1, "initialization busy-waits for data ready");
+    dev.poll(&mut bus, ms(20));
+    dev.poll(&mut bus, ms(600));
+    ensure_eq!(dev.health.state(), crate::core::HealthState::Fault);
+    ensure!(!pin.get(), "failed calibration returns to reset");
+    Ok(())
 }
 
 impl Chip {
