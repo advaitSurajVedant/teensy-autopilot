@@ -160,6 +160,12 @@ Firmware-only parts (hardware glue in `firmware/src/platform/`) only have on_boa
 `firmware/src/bin/selftest.rs`), asks it which tests match, shows what hardware they need,
 sends `run <filter>` and prints each result as it arrives:
 
+All upload paths (including direct PlatformIO and `tools/bench.py`) try the loader
+up to three times, waiting three seconds between failures. Each loader attempt
+times out after 30 seconds; if all three wait for the board, press its program
+button. A successful upload still needs a serial `#hello,selftest,...` response
+to prove that the application booted.
+
 ```
 PASS  control/pid          p_i_d_terms                                           0.01 ms
 FAIL  drivers/ms5611       reads_room_pressure                          [board]  500.12 ms

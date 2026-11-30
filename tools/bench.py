@@ -55,10 +55,8 @@ def git_state():
 
 
 def upload(env):
-    print(f"Building and uploading '{env}' with PlatformIO ...")
-    r = subprocess.run(["pio", "run", "-e", env, "-t", "upload"], cwd=ROOT)
-    if r.returncode:
-        raise SystemExit("Upload failed (press the Teensy's button if the loader is waiting).")
+    from firmware_upload import upload_firmware
+    upload_firmware(env)  # retries shared with test.py and direct pio uploads
 
 
 def echo_new(link, shown):

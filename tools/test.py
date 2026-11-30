@@ -251,9 +251,8 @@ def run_board(args) -> int:
     import benchlib  # noqa: E402  (needs pyserial)
 
     if not args.no_upload:
-        print("Building and uploading the selftest firmware with PlatformIO ...")
-        if subprocess.run(["pio", "run", "-e", "selftest", "-t", "upload"], cwd=ROOT).returncode:
-            raise SystemExit("Upload failed (press the Teensy's button if the loader is waiting).")
+        from firmware_upload import upload_firmware
+        upload_firmware("selftest")  # retries shared with bench.py and direct pio uploads
     port = benchlib.find_port(args.port)
     out = ROOT / "bench_results" / "selftest" / dt.datetime.now().strftime("%Y%m%d-%H%M%S")
     out.mkdir(parents=True, exist_ok=True)

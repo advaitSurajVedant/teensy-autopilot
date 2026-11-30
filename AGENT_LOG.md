@@ -4,13 +4,18 @@ Agents (Codex, Gemini) append here as they work; see AGENTS.md. Newest session a
 
 ## Status
 
-- Branch `rust/v1` at 85e69b5 (parts + tests restructure). 105 PC tests passed on Linux;
-  nothing has run on the Teensy yet.
-- Next: plan step 0 (setup check) in AGENTS.md.
+- Branch `agent/bringup`; checkpoint 84b6c45 includes the supplied staged restructure.
+- All ten firmware environments built successfully; initial 105 PC tests passed.
+- Upload retries implemented. First selftest upload succeeded on attempt 2, but
+  no USB CDC port/hello appeared. Second upload failed after all three attempts.
+- Startup panic found: board setup reacquired RTIC-owned peripherals. Fix built;
+  hardware confirmation pending button recovery. Simulated-clock race fix underway.
 
 ## Needs Advait
 
-- (nothing yet)
+- Selftest has not enumerated USB after programming. If the loader waits through
+  its three attempts, press the Teensy's program button to restore bootloader mode.
+  Firmware startup/USB needs investigation before blaming sensor wiring.
 
 ## Sessions
 
@@ -25,3 +30,25 @@ Agents (Codex, Gemini) append here as they work; see AGENTS.md. Newest session a
 - USB: no CDC serial port yet, but Windows sees VID_16C0/PID_0478 (Teensy bootloader), so upload can proceed.
 - Fixed scripts/pio_cargo.py to register the checkprogsize alias required by the Teensy HEX builder. Flight now builds successfully.
 - First checkpoint includes the already-staged parts restructure supplied at session start, plus the path-format and build-hook fixes, to establish a reproducible baseline on agent/bringup. Unrelated untracked files are left alone.
+- Step 1 PASS: flight, selftest, and all eight bench environments. Build log:
+  bench_results/setup/build-all.log (flight was verified separately).
+- User priority: added three upload attempts with 3 s gaps and bounded loader waits,
+  shared by tools/test.py, tools/bench.py, and direct pio uploads. Four mocked retry
+  tests pass. Verification upload 1 succeeded on attempt 2 (first failed writing);
+  no CDC serial port appeared within 20 s, so hello NOT confirmed. Evidence:
+  bench_results/setup/upload-verify-1.log. Second upload underway.
+- Corrected AGENTS.md rule 5 per Advait: disarmed surfaces at 1500 us are correct,
+  throttle/motor must stay <=1000 us. No output-default or arming changes were made.
+- PC rerun: 104/105, fake airspeed test got 19 rather than 20 samples. SimBoard
+  currently resets a single global clock across parallel tests; investigating that race.
+- Priority verification upload 2 FAILED after 3/3 timed-out loader attempts;
+  no hello. Evidence: bench_results/setup/upload-verify-2.log. Both requested
+  verification cycles were attempted, but the two successful hello checks remain blocked.
+- Found deterministic startup panic: RTIC calls BSP Peripherals::steal(), which
+  calls board::instances(); our board::init_with called board::instances() again.
+  BSP asserts on the second call, before USB initialization. Passed cx.device
+  through board::init/init_with in flight, bench and selftest. Fixed selftest builds
+  (bench_results/setup/build-startup-fix.log). Cannot fake this ownership assertion;
+  hardware boot confirmation still required.
+- Added a nested SimBoard regression: FAILED before fix (5000 us instead of 50 us),
+  demonstrating shared-clock interference without relying on thread scheduling.
