@@ -16,7 +16,6 @@
 
 use core::cell::Cell;
 use core::convert::Infallible;
-use core::sync::atomic::{AtomicU32, Ordering};
 
 use embedded_hal::digital::OutputPin;
 use embedded_hal::i2c::I2c;
@@ -44,7 +43,7 @@ pub struct Board<'a> {
     /// Rangefinder XSHUT (pin 32).
     pub xshut: &'a mut dyn OutputPin<Error = Infallible>,
     /// Microseconds since boot.
-    pub now: fn() -> Instant,
+    pub now: &'a dyn Fn() -> Instant,
 }
 
 impl<'a> Board<'a> {
@@ -53,7 +52,7 @@ impl<'a> Board<'a> {
         gps: &'a mut dyn ByteStream,
         radio: &'a mut dyn ByteStream,
         xshut: &'a mut dyn OutputPin<Error = Infallible>,
-        now: fn() -> Instant,
+        now: &'a dyn Fn() -> Instant,
     ) -> Self {
         Self {
             i2c: FakeI2c::new(i2c),
@@ -92,7 +91,7 @@ impl<'a> Board<'a> {
 /// rangefinder holds `board.xshut`): pass the bus and clock separately.
 pub fn run_i2c<B: I2c, D: I2cDriver<B>>(
     bus: &mut B,
-    now: fn() -> Instant,
+    now: &dyn Fn() -> Instant,
     dev: &mut D,
     ms: u64,
     mut each: impl FnMut(&mut D),
@@ -112,14 +111,6 @@ pub fn run_i2c<B: I2c, D: I2cDriver<B>>(
             each(dev);
         }
     }
-}
-
-/// Simulated time for [`simulate`]: every read moves the clock 50 µs on, so a test
-/// that waits 2 s finishes instantly.
-static SIM_US: AtomicU32 = AtomicU32::new(0);
-
-fn sim_now() -> Instant {
-    Instant::from_us(SIM_US.fetch_add(50, Ordering::Relaxed) as u64)
 }
 
 /// Fake hardware for trying an on_board test on the PC. Fill in what the test
@@ -153,14 +144,21 @@ pub fn simulate<F: FnMut(u8, &[u8], &mut [u8]) -> bool>(chips: F) -> SimBoard<F>
 impl<F: FnMut(u8, &[u8], &mut [u8]) -> bool> SimBoard<F> {
     /// Runs one on_board test against the fakes.
     pub fn run(&mut self, test: fn(&mut Board<'_>) -> TestResult) -> TestResult {
-        SIM_US.store(0, Ordering::Relaxed);
+        // Each run owns its clock: parallel or nested tests must not reset or
+        // advance another board's time. Every read advances by 50 microseconds.
+        let sim_us = Cell::new(0u64);
+        let sim_now = || {
+            let now = sim_us.get();
+            sim_us.set(now + 50);
+            Instant::from_us(now)
+        };
         let mut pin = FakePin(&self.xshut);
         let mut board = Board::new(
             &mut self.chips,
             &mut self.gps,
             &mut self.radio,
             &mut pin,
-            sim_now,
+            &sim_now,
         );
         test(&mut board)
     }
