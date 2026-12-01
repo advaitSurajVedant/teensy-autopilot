@@ -126,3 +126,6 @@ The Stabilize controller's gains are placeholders; tune them on the bench before
 Known gaps vs the C++ branch: no PWM loopback measurement in `bench_pwm` (the selftest's
 `platform/servo_pwm` test measures pulses from inside the chip instead), SD runs over
 bit-banged SPI (slower than the C++ SDIO driver), no `tasks` stack report.
+
+Contributor change map and restructuring plan: [docs/EXTENDING_THE_AUTOPILOT.md](docs/EXTENDING_THE_AUTOPILOT.md).
+XR1 / MS4525DO interface and test guide: [docs/RADIO_AIRSPEED_BRINGUP.md](docs/RADIO_AIRSPEED_BRINGUP.md).

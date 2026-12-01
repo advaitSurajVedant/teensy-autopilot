@@ -5,6 +5,7 @@ use crate::drivers::radio::{tests::golden, RadioConfig};
 use crate::testkit::prelude::*;
 
 crate::cases!("services/telemetry":
+    parameter_read_round_trip_between_endpoints,
     param_set_changes_the_value_and_replies,
     arm_command_becomes_an_event,
     heartbeat_goes_out_every_second,
@@ -80,5 +81,31 @@ fn heartbeat_goes_out_every_second() -> TestResult {
         heartbeats += uart.tx.iter().filter_map(|&b| p.feed(b)).filter(|f| f.msgid == id::HEARTBEAT).count();
     }
     ensure_eq!(heartbeats, 4); // at 0, 1, 2 and 3 s
+    Ok(())
+}
+
+fn parameter_read_round_trip_between_endpoints() -> TestResult {
+    let mut flight_uart = FakeUart::new();
+    let mut flight = radio(&mut flight_uart);
+    let mut ground_uart = FakeUart::new();
+    let mut ground = Radio::new();
+    ground.configure(&RadioConfig { system_id: 255, component_id: 190, ..Default::default() });
+    let mut request = [0u8; 20];
+    request[..2].copy_from_slice(&(-1i16).to_le_bytes());
+    request[2] = 1;
+    request[3] = 1;
+    request[4..16].copy_from_slice(b"stab.roll_kp");
+    ensure!(ground.send(&mut ground_uart, id::PARAM_REQUEST_READ, &request));
+    flight_uart.feed(&ground_uart.tx);
+    let mut params = Demo { kp: 0.75 };
+    let mut tel = Telemetry::default();
+    ensure!(receive(&mut tel, &mut flight, &mut flight_uart, &mut params).is_none());
+    ground_uart.feed(&flight_uart.tx);
+    let mut budget = 0;
+    let reply = some!(ground.poll(&mut ground_uart, ms(10), &mut budget));
+    ensure_eq!(reply.msgid, id::PARAM_VALUE);
+    let (value, name) = mavlink::decode_param_value(&reply.payload);
+    ensure_eq!((value, name.as_str()), (0.75, "stab.roll_kp"));
+    ensure_eq!(params.kp, 0.75);
     Ok(())
 }

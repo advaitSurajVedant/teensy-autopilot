@@ -223,10 +223,11 @@ def radio_checks(c):
     c.count("link", "rc", 20)
     c.field("link", "rc", "ch1", "median", 900, 2100)
     rows = c.s.stream("radio", "link")
+    c.custom("link", "radio statistics available", len(rows) >= 2, len(rows), ">= 2")
     if len(rows) >= 2:
         c.custom("link", "MAVLink messages received", rows[-1]["rx_msgs"] > rows[0]["rx_msgs"],
                  rows[-1]["rx_msgs"] - rows[0]["rx_msgs"], "> 0")
-        c.custom("link", "telemetry sent", rows[-1]["tx_msgs"] > rows[0]["tx_msgs"],
+        c.custom("link", "telemetry queued to UART (not RF delivery)", rows[-1]["tx_msgs"] > rows[0]["tx_msgs"],
                  rows[-1]["tx_msgs"] - rows[0]["tx_msgs"], "> 0")
     if c.s.stream("rc", "sticks"):
         for ch in ("ch1", "ch2", "ch4"):
@@ -249,7 +250,7 @@ RADIO = Plan(
     plots=[("RC sticks (us)", "rc", ["ch1", "ch2", "ch3", "ch4"]),
            ("Link (RSSI)", "radio", ["rssi", "remrssi"])],
     troubleshoot=["no rc lines: receiver not in MAVLink mode or wrong baud",
-                  "telemetry sent = 0: TX1 (pin 1) not connected to the receiver RX"],
+                  "TX counters only prove local queuing; use radio_link_check.py for ground-side replies"],
 )
 
 

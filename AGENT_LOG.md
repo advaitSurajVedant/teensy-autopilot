@@ -4,7 +4,7 @@ Agents (Codex, Gemini) append here as they work; see AGENTS.md. Newest session a
 
 ## Status
 
-- Working on `agent/bringup`; hardware resumed by Advait. 119 current PC tests PASS. Current hardware: 93 logic cases, all five platform checks, IMU/range/barometer/GPS selftests PASS.
+- Working on `agent/bringup`; hardware resumed by Advait. 130 current PC tests PASS; latest radio/airspeed changes are host-tested, board rerun pending (no serial port). Current hardware: 93 logic cases, all five platform checks, IMU/range/barometer/GPS selftests PASS.
 - Two requested selftest uploads each took 2 attempts and answered #hello on COM4.
   Every upload path retries automatically (3 total attempts).
 - Fixed startup/USB, clock/PWM timing, I2C recovery/scanning, BNO085 oversized
@@ -15,6 +15,9 @@ Agents (Codex, Gemini) append here as they work; see AGENTS.md. Newest session a
   after swapping its signals; all ten builds pass with updated IRQ maps and docs.
 
 ## Needs Advait
+
+- New XR1/airspeed setup: identify exact airspeed carrier/part and SDA/SCL versus TX/RX labels; MS4525DO itself is I2C/SPI. Identify whether the second radio is the Pocket transmitter or a separate TX-capable module (two XR1 receivers are not a supported RF pair). Bind/configure ELRS MAVLink mode per docs/RADIO_AIRSPEED_BRINGUP.md.
+- Latest connection checks found no serial ports. Reconnect Teensy for new board tests; no new RX or airspeed hardware success claimed.
 
 - GPS sends valid NMEA indoors but reports no fix / zero satellites. A sky-view test is needed for satellite acquisition and position accuracy; no UART rewiring is indicated by the passing communication/configuration tests.
 - Range transport/configuration now passes, but distance shifts markedly across timing budgets (roughly 5..120 mm on the stationary setup). Need a known-distance flat target and unobstructed sensing face to distinguish near-field/optical conditions from remaining driver calibration differences. Requested a ~30 cm target asynchronously; continuing other checks. IMU motion/axis accuracy also still needs physical movement.
@@ -291,3 +294,14 @@ Agents (Codex, Gemini) append here as they work; see AGENTS.md. Newest session a
 - Latest strict minute `system/20261130-163527-minute`: FAIL only barometer error rate 0.1186/s; GPS/IMU/range zero new errors. Control exactly 100 Hz, no added missed deadlines, unarmed throughout, throttle 1000 us and all three surfaces 1500 us. STOP sequencing did not resolve shared-bus NACKs; retained as reference-driver parity, not a claimed hardware cure. Pausing further barometer diagnosis at this checkpoint; next investigation is bus-speed/electrical comparison.
 
 - Final build verification: all ten environments PASS (`setup/baro-stop-build-all.log` plus flight upload log). All 93 board logic tests PASS (`selftest/20261130-163740`), app/hundred_cycles 610 us. Barometer 7/7 PASS (`163752`), GPS 6/6 PASS (`163754`), including real NMEA received in 240.91 ms. Restored flight firmware afterward (`setup/final-flight-upload.log`). Updated GPS bench wiring text to match actual 3.3 V / pins 7 and 8; old saved reports retain their original metadata.
+
+## 2026-11-30 - Codex: XR1 / MS4525DO preparation
+
+- Reviewed original C++ radio/airspeed drivers, PX4 MS4525DO driver, TE interfaces and official ExpressLRS MAVLink setup. XR1 requires explicit MAVLink mode for the existing Rust driver; MS4525DO is I2C/SPI unless the purchased carrier adds a UART bridge. Exact carrier and second radio identification requested asynchronously; no new hardware connection assumed.
+- Preparing transport regression tests, bidirectional simulated radio checks and contributor extension guidance. Physical binding, RF settings and end-to-end telemetry cannot be inferred from UART TX counts.
+
+- C++ reference review found the same permissive RC targeting and restart-state behavior; did not copy those defects. New failing regressions reproduced parser overflow at 267 bytes, stale RC after restart, and other-vehicle RC acceptance (`setup/xr1-before.log`). Fixed parser storage for signatures and reject unverified signed frames; reset receive state/freshness; filter target SysID; count short UART writes as drops. Flight restart also clears its shared RC sample.
+- Airspeed regression reproduced wrong old offset after reversing pressure direction (`setup/airspeed-before.log`). Pressure-calibration changes now invalidate the old offset/sample; rate-only changes preserve calibration. Added type-B endpoints and status rejection coverage. Current PX4 trigger/read behavior documented as variant-dependent verification work, not blindly ported to unidentified hardware.
+- Added simulated duplex heartbeat/RC and telemetry parameter-read round trips. Host serial tool `tools/radio_link_check.py` uses official pymavlink, only sends heartbeat/read requests, requires matching peer replies, opens with DTR low, writes JSON results. Three in-memory tests include one-way-only and wrong-peer failures; these are not RF tests. Project venv now has pymavlink 2.4.50.
+- Full PC suite PASS 130/130 (`setup/xr1-final-pc.log`); Python tests PASS 7/7 including upload retries and round-trip checks. First four relevant builds PASS (`setup/xr1-airspeed-build.log`); final four builds also PASS after shared-RC invalidation and extra telemetry test (`setup/xr1-final-build.log`). Serial port enumeration twice returned none, so no upload or hardware/RF PASS claimed.
+- Added interface/setup/test guide and contributor change map with a concrete incremental restructuring plan, linked from README. Radio bench now requires statistics and labels UART queuing separately from RF delivery. The existing sensor/control/state/logging boundaries are retained; larger mechanical splits are proposed with acceptance checks, not silently performed.

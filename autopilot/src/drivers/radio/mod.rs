@@ -74,6 +74,12 @@ impl Radio {
     }
 
     pub fn begin<U: ByteStream>(&mut self, uart: &mut U, now: Instant) {
+        self.parser = Parser::default();
+        self.slot = Slot::default();
+        self.last_rc = None;
+        self.gcs_seen = None;
+        self.rssi = 255;
+        self.remrssi = 255;
         self.health.starting(now);
         uart.set_baud(self.config.baud as u32);
     }
@@ -117,8 +123,11 @@ impl Radio {
                 }
             }
             mavlink::id::RC_CHANNELS_OVERRIDE => {
-                // ELRS fills in the target ids itself, so any target is accepted.
+                // ELRS Target SysID must match radio.sysid; zero is broadcast.
                 let rc = mavlink::decode_rc_override(&f.payload);
+                if rc.target_system != 0 && rc.target_system != self.system_id() {
+                    return;
+                }
                 if !rc.ch[..4].iter().all(|&c| plausible_stick(c)) {
                     self.health.error(50);
                     return;
@@ -160,7 +169,10 @@ impl Radio {
             self.tx_drops += 1;
             return false;
         }
-        uart.write(&frame[..n]);
+        if uart.write(&frame[..n]) != n {
+            self.tx_drops += 1;
+            return false;
+        }
         self.seq = self.seq.wrapping_add(1);
         self.tx_msgs += 1;
         true

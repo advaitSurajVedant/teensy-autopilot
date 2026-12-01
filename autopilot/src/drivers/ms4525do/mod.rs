@@ -105,6 +105,18 @@ impl Ms4525do {
 
     /// Stores the config (all settings apply right away).
     pub fn configure(&mut self, config: &Ms4525Config) {
+        let recalibrate = self.config.range_psi != config.range_psi
+            || self.config.output_type != config.output_type
+            || self.config.reverse != config.reverse
+            || self.config.zero_pa != config.zero_pa
+            || self.config.zero_samples != config.zero_samples;
+        if recalibrate {
+            self.zero_count = 0;
+            self.zero_sum = 0.0;
+            self.zero_pa = config.zero_pa;
+            self.slot = Slot::default();
+            self.health = Health::default();
+        }
         self.config = *config;
         self.timer
             .set_period(Duration::from_ms_param(config.period_ms));
