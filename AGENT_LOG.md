@@ -16,7 +16,7 @@ Agents (Codex, Gemini) append here as they work; see AGENTS.md. Newest session a
 
 ## Needs Advait
 
-- Active XR1 loopback recovery: hold each BIND button while powering the XR1s on, then release and confirm. Both answered bl but neither synchronized for flashing, including 115200 UART retry. Teensy currently runs the bridge, not autopilot.
+- XR1 loopback PASS after normal power-cycle. Teensy remains on isolated loopback firmware; A is RX-as-TX, B is RX (ELRS 3.6.4). Restore an appropriate receiver protocol and autopilot firmware before resuming autopilot tests. Telemetry RSSI decoding/reporting needs investigation: raw display -250/-251 dBm is implausible.
 
 - New XR1/airspeed setup: identify exact airspeed carrier/part and SDA/SCL versus TX/RX labels; MS4525DO itself is I2C/SPI. Identify whether the second radio is the Pocket transmitter or a separate TX-capable module (two XR1 receivers are not a supported RF pair). Bind/configure ELRS MAVLink mode per docs/RADIO_AIRSPEED_BRINGUP.md.
 - Latest connection checks found no serial ports. Reconnect Teensy for new board tests; no new RX or airspeed hardware success claimed.
@@ -315,3 +315,22 @@ Agents (Codex, Gemini) append here as they work; see AGENTS.md. Newest session a
 - Both A and B answered the CRSF bl command with UNIFIED_ESP32C3_LR1121_RX. Both subsequent esptool syncs failed; neither flash completed. Evidence: bench_results/setup/xr1-pair-flash.log. This does not match the "neither XR1 answers at all" missing-ground case.
 - Per Claude hint, changed plain-UART baud to 115200 and separately retried A and B with --no-reboot-cmd. Both FAIL at Connecting (xr1-pair-tx-uart.log, xr1-pair-rx-uart.log). Read-only sync probes at 115200/420000/460800 returned zero bytes from both. The bl response confirms the application accepted the request, not that ROM entry/sync succeeded. ELRS 3.6.4 source uses an in-application SerialUpdate stub on ESP32; actual installed version's state is not established.
 - Requested physical BIND-held power-on for both modules, leaving Teensy connected, then plain-UART retry. Awaiting that recovery; do not issue FLASHED or claim PASS. LQ/RSSI/telemetry LQ unavailable because no loopback run yet. Current Teensy firmware is the isolated USB/UART bridge. Autopilot board tests remain paused.
+
+## 2026-12-01 - Codex: BIND recovery retry
+
+- User confirmed BIND-held power-on, LEDs flashing sporadically. Retried both together with --no-reboot-cmd --watch 5 at 115200: both failed esptool synchronization (`setup/xr1-bind-recovery.log`). No firmware written, no RF test or LQ/RSSI available.
+- Follow-up CRSF bl query returned UNIFIED_ESP32C3_LR1121_RX from both (`setup/xr1-after-bind-state.log`), proving both were running ELRS application command handling rather than a confirmed ROM bootloader. Subsequent 420000 sync returned no bytes. The button recovery did not establish a usable bootloader session.
+- Next physical recovery: remove both bench power and Teensy USB to eliminate possible UART back-power, then hold XR1 BIND buttons while restoring XR1 supply; release buttons and reconnect Teensy USB. UART back-power is a hypothesis, not measured. No autopilot changes and all other board work remains paused.
+
+## 2026-12-01 - Codex: confirmed ROM flashing retry
+
+- User requested --no-reboot-cmd --watch 300 after another boot-mode entry. Started single exclusive board process; A now synchronizes with esptool, bootloader/partition hashes verify and main TX image is being written. Evidence: bench_results/setup/xr1-boot-retry.log. No other board work running.
+
+- SUCCESS: A flashed as RX-as-TX full duplex and B as RX using plain UART at 115200; all written image hashes verified. Bridge and loopback uploads succeeded. Issued requested FLASHED power-cycle progress message; the requested --watch 300 is actively monitoring (same process, no concurrent serial owner). Initial output remains A/B zero bytes while awaiting normal XR1 reboot.
+
+## 2026-12-01 - Codex: XR1 RF loopback PASS
+
+- After user confirmed normal power-cycle, verified prior serial watcher had exited on USB unplug, then ran flash_xr1s.py --test-only --watch 300 exclusively. No XR1 reflashing. Teensy loopback upload succeeded; watcher exited early on PASS at 13 s.
+- PASS: 10 consecutive clean seconds, 1268/1268 stick checks matched; receiver LQ 98%, telemetry LQ 96%. Final B receiver RSSI -18/0 dBm (second field is not an established second-antenna measurement), SNR 12. Final counts: A 3249 RC sent / 1791 bytes returned; B 48162 bytes / 1798 RC frames.
+- No MISMATCH or bad-CRC problem lines. Startup briefly had zero RC/LQ before link acquisition. A telemetry RSSI displayed -250/-251 dBm: implausible, treat as a decoding/scaling/reporting issue pending investigation, not a valid RF measurement. LQ was 95..99% on B and 88..96% telemetry near the end, not a perfect-link claim.
+- Evidence: bench_results/setup/xr1-loopback-after-cycle.log. Successful radio flash evidence: setup/xr1-boot-retry.log (watcher later disconnected during requested power-cycle). Both modules answered ROM synchronization and all flash hashes verified. The current loaded Teensy firmware is loopback, not autopilot. No other board work resumed.
