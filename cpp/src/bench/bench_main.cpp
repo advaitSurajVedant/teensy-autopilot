@@ -299,8 +299,38 @@ void extra_loop(uint32_t now) {
 }
 #endif
 
+#if defined(BENCH_AIRSPEED)
+// Bench-only transport evidence, independent of MS4525 pressure decoding.
+void cmd_airdiag(void*, int, char**, uint32_t now, LogOutput& out) {
+    out.write("#airdiag_fields,clock_hz,address_decimal,write_ack,read_count,raw_bytes...\n");
+    for (uint32_t hz : {100000u, 400000u}) {
+        Wire.setClock(hz);
+        for (uint8_t address = 1; address < 127; ++address) {
+            Wire.beginTransmission(address);
+            const bool ack = Wire.endTransmission() == 0;
+            if (ack) {
+                LogLine line("#i2c_ack", now);
+                line.u(hz).u(address);
+                out.write(line);
+            }
+            if (address != 0x28) continue;
+            const int n = Wire.requestFrom(address, static_cast<uint8_t>(4));
+            LogLine line("#airdiag", now);
+            line.u(hz).u(address).u(ack).u(n);
+            while (Wire.available()) line.u(Wire.read());
+            out.write(line);
+        }
+    }
+    Wire.setClock(static_cast<uint32_t>(i2c_hz));
+    device.begin(millis());
+}
+#endif
 #if !defined(BENCH_SD) && !defined(BENCH_PWM)
-void extra_setup() {}
+void extra_setup() {
+#if defined(BENCH_AIRSPEED)
+    console.add_command("airdiag", "airdiag: scan and read 0x28 at 100/400 kHz", cmd_airdiag, nullptr);
+#endif
+}
 void extra_begin(uint32_t) {}
 #endif
 #if !defined(BENCH_GPS) && !defined(BENCH_RADIO) && !defined(BENCH_SD) && !defined(BENCH_PWM)

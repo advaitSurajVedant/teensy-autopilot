@@ -129,7 +129,8 @@ def air_checks(c):
 AIRSPEED = Plan(
     "bench_airspeed", "airspeed", "MS4525DO differential pressure (I2C 0x28)",
     [
-        ("prompt", "Shield the pitot from any airflow (fans, AC). The first second is the zero calibration."),
+        # Still-air phase is passive and must run with --auto too.
+        ("cmd", "restart airspeed"),
         ("phase", "rest", 10, "No airflow on the pitot. diff_pa should sit near 0."),
         ("cmd", "set air.period_ms 50"), ("cmd", "restart airspeed"),
         ("phase", "slow", 6, "Still no airflow. Now reading every 50 ms (20 Hz)."),

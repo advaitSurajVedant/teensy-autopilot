@@ -4,6 +4,8 @@ Agents (Codex, Gemini) append here as they work; see AGENTS.md. Newest session a
 
 ## Status
 
+- 2026-12-01 C++ airspeed bench PASS 9/9; 35 C++ host tests PASS. Current branch codex/cpp-hardware-comparison, Teensy running bench_airspeed. Airspeed now responds at I2C 0x28 on pins 18/19 with user-supplied 3.3 V.
+
 - Current branch: `codex/cpp-hardware-comparison`; original C++ branch preserved. Rust checkpoint: `d46b54d` on `agent/bringup`.
 - Rust results: 111 PC tests and 85 on-board logic cases
   PASS; clock/PWM, barometer and GPS selftests/full benches PASS. All ten firmware builds PASS.
@@ -275,3 +277,12 @@ Agents (Codex, Gemini) append here as they work; see AGENTS.md. Newest session a
 - C++ range upload attempt 2, hello on COM3; sensor produces valid ~1.3 m distances on unchanged wiring. Standard bench still FAIL (target phase skipped; 100 ms setting measured 5.42 Hz). Evidence: bench_results/range/20261130-115456/. Thus Rust no-ACK behavior is software-specific; do not ask user to rewire based on the old result.
 - User requested hardware pause/unplug and offline Rust work. Stopped board commands; range sweep interrupted by disconnection, defaults restoration not confirmed. IMU mode fix builds but its hardware rerun remains pending. Flight C++ build PASS; GPS/baro bulk build interrupted. Preserve partial sweep raw logs, do not report them as completed checks.
 - Next: return to agent/bringup, compare Wire versus Rust I2C initialization/timing and Pololu versus Rust range initialization, add fake regressions, build/test offline. No uploads until user resumes hardware work.
+
+## 2026-12-01 - Codex: C++ airspeed hardware check
+
+- User requested C++ MS4525DO testing. Switched from clean agent/bringup to existing codex/cpp-hardware-comparison, preserving original C++ branch. XR1 watcher already exited; no other board process. Uploaded bench_airspeed with retries. First run FAIL, no samples / communication faults: bench_results/airspeed/20261201-122602.
+- Found bench --auto skipped its passive rest phase because it followed an operator prompt. Changed that setup to restart/settle, retaining all assertions and leaving manual airflow phase skipped. Adding bench-only airdiag to scan and read raw bytes at 100/400 kHz independently of compensation. Exact carrier/supply/wiring requested asynchronously; no power or accuracy claim yet.
+
+- Diagnostic upload succeeded on attempt 2. At both 100/400 kHz, 0x28 ACKs and returns four bytes; other ACKs: 0x29, 0x4A, 0x77. Raw evidence setup/cpp-airspeed-raw-diag.log. Initial normal/stale packet statuses are plausible. Samples already streaming by the diagnostic capture; cannot attribute recovery to a particular code/wiring change.
+- C++ airspeed bench PASS 9/9: bench_results/airspeed/20261201-122814. Valid still-air data, approximately 31.6 C, zero errors, 50 Hz then configured 20 Hz, defaults restored to 20 ms. Manual airflow phase skipped; this proves transport/configuration/plausible measurements, not calibrated airspeed accuracy. User confirmed 3.3 V and SDA18/SCL19; exact module supply specification still unidentified.
+- C++ host tests PASS 35/35 (setup/cpp-airspeed-host.log). Kept driver compensation unchanged; only bench raw diagnostics and passive-phase scheduling changed. Current board firmware is C++ bench_airspeed; XR1 loopback remains stopped. Original cpp-freertos/v1 unchanged.
