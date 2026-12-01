@@ -16,6 +16,8 @@ Agents (Codex, Gemini) append here as they work; see AGENTS.md. Newest session a
 
 ## Needs Advait
 
+- Active XR1 loopback recovery: hold each BIND button while powering the XR1s on, then release and confirm. Both answered bl but neither synchronized for flashing, including 115200 UART retry. Teensy currently runs the bridge, not autopilot.
+
 - New XR1/airspeed setup: identify exact airspeed carrier/part and SDA/SCL versus TX/RX labels; MS4525DO itself is I2C/SPI. Identify whether the second radio is the Pocket transmitter or a separate TX-capable module (two XR1 receivers are not a supported RF pair). Bind/configure ELRS MAVLink mode per docs/RADIO_AIRSPEED_BRINGUP.md.
 - Latest connection checks found no serial ports. Reconnect Teensy for new board tests; no new RX or airspeed hardware success claimed.
 
@@ -305,3 +307,11 @@ Agents (Codex, Gemini) append here as they work; see AGENTS.md. Newest session a
 - Added simulated duplex heartbeat/RC and telemetry parameter-read round trips. Host serial tool `tools/radio_link_check.py` uses official pymavlink, only sends heartbeat/read requests, requires matching peer replies, opens with DTR low, writes JSON results. Three in-memory tests include one-way-only and wrong-peer failures; these are not RF tests. Project venv now has pymavlink 2.4.50.
 - Full PC suite PASS 130/130 (`setup/xr1-final-pc.log`); Python tests PASS 7/7 including upload retries and round-trip checks. First four relevant builds PASS (`setup/xr1-airspeed-build.log`); final four builds also PASS after shared-RC invalidation and extra telemetry test (`setup/xr1-final-build.log`). Serial port enumeration twice returned none, so no upload or hardware/RF PASS claimed.
 - Added interface/setup/test guide and contributor change map with a concrete incremental restructuring plan, linked from README. Radio bench now requires statistics and labels UART queuing separately from RF delivery. The existing sensor/control/state/logging boundaries are retained; larger mechanical splits are proposed with acceptance checks, not silently performed.
+
+## 2026-12-01 - Codex: isolated two-XR1 loopback
+
+- Advait explicitly authorized flashing XR1 A (Serial4 pins 16/17) as RX-as-TX and B (Serial1 pins 0/1) as RX, ELRS 3.6.4. Paused all other board work; autopilot source/firmware not modified for this task. Correction to earlier advice: RX-as-TX is supported by this configurator/version when deliberately flashed; two factory RXs alone are not the requested pairing.
+- Read loopback README and flash_xr1s.py docstring. Fixed firmware download HTTP 403 with configurator User-Agent. Download and ZIP layout then succeeded. Fixed bridge compile error: addMemoryForRead requires HardwareSerialIMXRT, not HardwareSerial base pointer. Bridge builds/uploads on COM3; retries retained.
+- Both A and B answered the CRSF bl command with UNIFIED_ESP32C3_LR1121_RX. Both subsequent esptool syncs failed; neither flash completed. Evidence: bench_results/setup/xr1-pair-flash.log. This does not match the "neither XR1 answers at all" missing-ground case.
+- Per Claude hint, changed plain-UART baud to 115200 and separately retried A and B with --no-reboot-cmd. Both FAIL at Connecting (xr1-pair-tx-uart.log, xr1-pair-rx-uart.log). Read-only sync probes at 115200/420000/460800 returned zero bytes from both. The bl response confirms the application accepted the request, not that ROM entry/sync succeeded. ELRS 3.6.4 source uses an in-application SerialUpdate stub on ESP32; actual installed version's state is not established.
+- Requested physical BIND-held power-on for both modules, leaving Teensy connected, then plain-UART retry. Awaiting that recovery; do not issue FLASHED or claim PASS. LQ/RSSI/telemetry LQ unavailable because no loopback run yet. Current Teensy firmware is the isolated USB/UART bridge. Autopilot board tests remain paused.
