@@ -1,0 +1,57 @@
+[package]
+name = "firmware"
+description = "Teensy 4.1 firmware: flight (RTIC) and one-peripheral bench builds"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+autopilot = { path = "../autopilot" }
+teensy4-bsp = { version = "=0.6.0", features = ["rt"] }
+
+rtic = { version = "2.4", features = ["thumbv7-backend"] }
+rtic-monotonics = { version = "3", features = ["cortex-m-systick"] }
+cortex-m = "0.7"
+usb-device = "0.3"
+usbd-serial = "0.2"
+embedded-hal = "1.0"
+embedded-sdmmc = { version = "0.10", default-features = false }
+heapless = "0.8"
+
+[build-dependencies]
+imxrt-rt = "=0.1.8" # same version teensy4-bsp uses; build.rs makes the selftest layout
+
+[features]
+# Exactly one bench-* feature selects what the `bench` binary drives.
+bench-imu = []
+bench-baro = []
+bench-airspeed = []
+bench-range = []
+bench-gps = []
+bench-radio = []
+bench-sd = []
+bench-pwm = []
+# The on-board test firmware (`--bin selftest`): every part's tests, run on the Teensy.
+selftest = ["autopilot/testkit"]
+
+[[bin]]
+name = "flight"
+path = "src/bin/flight.rs"
+test = false
+bench = false
+
+[[bin]]
+name = "bench"
+path = "src/bin/bench.rs"
+test = false
+bench = false
+
+[[bin]]
+name = "selftest"
+path = "src/bin/selftest.rs"
+required-features = ["selftest"]
+test = false
+bench = false
+
+[lib]
+test = false
+bench = false
