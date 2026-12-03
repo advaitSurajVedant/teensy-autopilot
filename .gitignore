@@ -1,0 +1,8 @@
+.pio/
+.cache/
+.vscode/
+.venv/
+__pycache__/
+target/
+*.bundle
+bench_results/*/
