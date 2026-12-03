@@ -1,7 +1,7 @@
 # Raven autopilot V0: Rust / RTIC
 
-Flight software for the V0 avionics board (Teensy 4.1), in Rust. The C++/FreeRTOS branch
-(`cpp-freertos/v1`) is the primary one for V0; this branch has the same layout, parameter
+Flight software for the V0 avionics board (Teensy 4.1), in Rust. The C++/FreeRTOS version
+(`../cpp/`) is the primary one for V0; this one has the same layout, parameter
 names, log format and bench tools, so either firmware can be checked with the same reports.
 
 ## Hardware (from the V0 overview deck)
@@ -104,8 +104,8 @@ tools/                    test.py (run any part's tests), bench.py (bring-up + r
 | add a peripheral | [docs/ADDING_A_PERIPHERAL.md](docs/ADDING_A_PERIPHERAL.md) |
 | anything | then run its tests: `python tools/test.py <part>` (and `--board`) |
 
-More: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Why C++ is the primary branch for V0:
-`docs/RUST_VS_CPP.md` on the `cpp-freertos/v1` branch.
+More: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Why C++ is the primary version for V0:
+[../cpp/docs/RUST_VS_CPP.md](../cpp/docs/RUST_VS_CPP.md).
 
 ## Status
 
@@ -119,6 +119,6 @@ end against simulated boards. **None of it has run on hardware yet.** The hardwa
 and bring each peripheral up with `tools/bench.py` before trusting the flight firmware.
 The Stabilize controller's gains are placeholders; tune them on the bench before flying.
 
-Known gaps vs the C++ branch: no PWM loopback measurement in `bench_pwm` (the selftest's
+Known gaps vs the C++ version: no PWM loopback measurement in `bench_pwm` (the selftest's
 `platform/servo_pwm` test measures pulses from inside the chip instead), SD runs over
 bit-banged SPI (slower than the C++ SDIO driver), no `tasks` stack report.
