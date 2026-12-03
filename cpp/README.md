@@ -1,7 +1,7 @@
 # Raven autopilot V0: C++ / FreeRTOS
 
-Flight software for the V0 avionics board (Teensy 4.1). This is the primary branch.
-The Rust branch (`rust/v1`) has the same layout, log format and bench tools.
+Flight software for the V0 avionics board (Teensy 4.1). This is the primary version.
+The Rust version (`../rust/`) has the same layout, log format and bench tools.
 
 ## Hardware (from the V0 overview deck)
 
@@ -62,7 +62,7 @@ tools/              bench.py (bring-up + reports), host_tests.py
 | add a peripheral | [docs/ADDING_A_PERIPHERAL.md](docs/ADDING_A_PERIPHERAL.md) |
 
 More: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), and
-[docs/RUST_VS_CPP.md](docs/RUST_VS_CPP.md) for why this branch is the primary one.
+[docs/RUST_VS_CPP.md](docs/RUST_VS_CPP.md) for why this version is the primary one.
 
 ## Status
 

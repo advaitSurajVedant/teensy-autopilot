@@ -1,7 +1,7 @@
 # Rust vs C++ for V0
 
-**Decision: C++ with FreeRTOS is the primary branch for V0. Rust stays as a second branch
-(`rust/v1`) on RTIC, not on a homemade RTOS.**
+**Decision: C++ with FreeRTOS is the primary version for V0. Rust stays as a second version
+(`../../rust/`) on RTIC, not on a homemade RTOS.**
 
 ## Why C++ for V0
 
@@ -34,11 +34,11 @@ reset", which is where bring-up time actually goes.
 
 ## How to compare them
 
-Both branches have the same parameter names, log format, console and bench plans. Run
-`python tools/bench.py run <device>` on each branch and compare the reports. Same
+Both versions have the same parameter names, log format, console and bench plans. Run
+`python tools/bench.py run <device>` in each folder and compare the reports. Same
 hardware and same checks, so the numbers can be compared directly.
 
 ## When to revisit
 
-After V0 flies on C++. If the Rust branch passes every bench plan and a `system` run,
+After V0 flies on C++. If the Rust version passes every bench plan and a `system` run,
 moving V1 to Rust is a reasonable choice. Until then it's the experiment, not the plan.
