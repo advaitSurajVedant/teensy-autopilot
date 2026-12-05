@@ -81,3 +81,5 @@ state,140000,disarmed,arm,manual,ok       every state change (or refused arm/dis
 FreeRTOS comes from [freertos-teensy](https://github.com/tsandmann/freertos-teensy),
 pinned in platformio.ini. All tasks, queues and stacks are static (no heap).
 `tasks` on the console prints each task's free stack.
+
+See also: [CONTROL.md](../../docs/CONTROL.md), [PARAMETERS.md](../../docs/PARAMETERS.md), [LOG_FORMAT.md](../../docs/LOG_FORMAT.md), [TASKS.md](../../docs/TASKS.md), [DRIVERS.md](../../docs/DRIVERS.md).
