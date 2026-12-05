@@ -67,6 +67,6 @@ More: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), and
 ## Status
 
 Compiles for the Teensy 4.1 (flight + all 8 bench firmwares) and passes the host
-unit tests (`tools/host_tests.py`, 33 tests, run with sanitizers). **It has not run
+unit tests (`tools/host_tests.py`, 35 tests, run with sanitizers). **It has not run
 on hardware yet.** The bench tools exist to produce that evidence. The Stabilize
 controller's gains are placeholders; tune them on the bench before flying.
