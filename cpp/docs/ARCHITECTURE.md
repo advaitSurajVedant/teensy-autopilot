@@ -45,7 +45,7 @@ Because it has no RTOS or hardware in it, the unit tests run the same code the a
 ## Health
 
 Every device has the same `Health`: `off → starting → ok ⇄ stale`, plus `fault`
-when errors repeat. Drivers restart their own device after repeated errors, so unplugging
+when errors repeat. The MS5611 driver resets its chip after 5 errors in a row; the BNO085 and VL53L1X drivers start again when data stops; the MS4525DO and radio drivers only report `fault` and keep reading ([DRIVERS.md](../../docs/DRIVERS.md)). So unplugging
 and replugging a sensor recovers without a reboot. Once a second the usb task logs
 `health,<t>,<device>,<state>,<ok>,<errors>,<rate_hz>` for every device.
 
@@ -66,13 +66,13 @@ or the console (`sys.console_arm 1`) goes through the same guards.
 
 ## Log format
 
-One line per sample, the same on USB and SD, in both branches:
+One line per sample, the same on USB and SD by default. This example is C++; the Rust version writes time as `t_us` and has a few extra lines ([LOG_FORMAT.md](../../docs/LOG_FORMAT.md)):
 
 ```
 #schema,baro,t_ms,pressure_pa,temp_c      column names (printed at start and on "schema")
 baro,123456,101325.4,22.15                data
 health,124000,baro,ok,8123,0,90.0         once a second per device
-#param_set,130000,baro.osr,256            every config change, timestamped
+#param_set,130000,baro.osr,256            every console set, timestamped
 state,140000,disarmed,arm,manual,ok       every state change (or refused arm/disarm)
 ```
 
@@ -81,3 +81,5 @@ state,140000,disarmed,arm,manual,ok       every state change (or refused arm/dis
 FreeRTOS comes from [freertos-teensy](https://github.com/tsandmann/freertos-teensy),
 pinned in platformio.ini. All tasks, queues and stacks are static (no heap).
 `tasks` on the console prints each task's free stack.
+
+See also: [CONTROL.md](../../docs/CONTROL.md), [PARAMETERS.md](../../docs/PARAMETERS.md), [LOG_FORMAT.md](../../docs/LOG_FORMAT.md), [TASKS.md](../../docs/TASKS.md), [DRIVERS.md](../../docs/DRIVERS.md).

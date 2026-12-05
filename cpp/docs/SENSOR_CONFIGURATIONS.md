@@ -76,18 +76,18 @@ Do not interpret a successful `set` reply as working sensor configuration.
 
 | Parameter | Default | Supported setting | Application |
 |---|---:|---|---|
-| `range.mode` | 2 | 0 short; 1 and 2 both use ULD long mode | `restart range` |
+| `range.mode` | 2 | 0 short, 1 medium, 2 long (Pololu VL53L1X library) | `restart range` |
 | `range.budget_ms` | 50 | **20, 33, 50, 100, 200, 500** ms | `restart range` |
 | `range.period_ms` | 50 | 20..1000 ms | `restart range` |
 
-Mode 1 is a compatibility alias for long: the ULD dependency exposes short/long,
-not medium. The effective period is `max(period_ms, budget_ms)`; expected maximum
+The C++ driver uses the Pololu VL53L1X library, which has short, medium and long
+modes. The effective period is `max(period_ms, budget_ms)`; expected maximum
 rate is approximately `1000 / effective_period_ms`. The console's continuous
-budget bounds do not mean arbitrary budgets are supported by the ULD.
+budget bounds do not mean every budget in that range has been verified on the sensor.
 
 Example: `set range.budget_ms 100`, `set range.period_ms 100`, `restart range`
-requests about 10 Hz. Startup releases XSHUT after 10 ms, allows 100 ms to boot,
-then at most 500 ms for calibration. A failure returns to reset and retries.
+requests about 10 Hz. Startup holds XSHUT low for 10 ms, waits 5 ms for boot,
+then runs the library init with a 50 ms I2C timeout. A failure returns to reset and retries after 1 s.
 
 The sweep requests short/long modes and 20/50/100/200 ms budgets. A flat target
 and a responsive sensor are required to verify distances and valid-range fraction.

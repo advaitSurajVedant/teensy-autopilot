@@ -153,3 +153,5 @@ tests against the real hardware. One command for all of it: `python tools/test.p
 The selftest firmware gets more ITCM than the flight firmware (320 KB vs 192 KB, set in
 `firmware/build.rs`) because it carries every test. The flight firmware's code is about
 174 KB of its 192 KB: if it outgrows that, give it more ITCM the same way.
+
+See also: [CONTROL.md](../../docs/CONTROL.md), [PARAMETERS.md](../../docs/PARAMETERS.md), [LOG_FORMAT.md](../../docs/LOG_FORMAT.md), [TASKS.md](../../docs/TASKS.md), [DRIVERS.md](../../docs/DRIVERS.md).
