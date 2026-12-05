@@ -1,8 +1,9 @@
 # Raven autopilot V0 for the Teensy 4.1
 
 Flight software for a fixed-wing avionics board, written twice with the same structure:
-once in **C++ on FreeRTOS** and once in **Rust on RTIC**. Both read the same sensors, write the
-same log format and pass the same bench tests, so the two can be compared on the same hardware.
+once in **C++ on FreeRTOS** and once in **Rust on RTIC**. Both read the same sensors and pass the same bench tests.
+Their logs share stream and field names, but C++ writes time as `t_ms` and Rust as `t_us`, and each writes a few lines the other does not ([docs/LOG_FORMAT.md](docs/LOG_FORMAT.md)).
+The GPS and radio UARTs are swapped between the versions ([docs/DRIVERS.md](docs/DRIVERS.md)).
 
 | Folder | What it is | Status |
 |---|---|---|
@@ -24,7 +25,7 @@ flowchart LR
   GPS["PA1010D GPS<br/>UART, NMEA"]
   RC["ELRS receiver<br/>UART, MAVLink"]
   T["Teensy 4.1"]
-  SD["microSD<br/>SDIO"]
+  SD["microSD"]
   PWM["12 PWM outputs<br/>servos, ESC"]
   IMU --> T
   BARO --> T
@@ -35,6 +36,8 @@ flowchart LR
   T --> SD
   T --> PWM
 ```
+
+C++ drives the microSD slot over SDIO; Rust drives the same slot in SPI mode. The GPS and radio UART pins differ between the versions: see [docs/DRIVERS.md](docs/DRIVERS.md).
 
 ## Software
 

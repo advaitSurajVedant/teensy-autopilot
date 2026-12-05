@@ -77,7 +77,7 @@ restarting device doesn't drag the numbers down.
 | imu | bench_imu | 100 Hz, unit quaternion, gyro ≈ 0 at rest; `imu.rate_hz 50` gives 50 Hz; optional: rotating shows on gz |
 | airspeed | bench_airspeed | 50 Hz, zeroed |Δp| < 15 Pa at rest; `air.period_ms 50` gives 20 Hz; optional: blowing gives > 3 m/s |
 | range | bench_range | 20 Hz, ≥ 80 % valid, target at ~30 cm reads 150-600 mm; 100 ms budget gives 10 Hz |
-| gps | bench_gps | bytes arrive on pin 0, valid NMEA, 5 Hz, < 2 % checksum errors; `gps.rate_hz 1` gives 1 Hz. A fix is reported but not required indoors. `#gpsraw` lines in session.log show the raw text on the wire |
+| gps | bench_gps | bytes arrive on pin 7 (RX2), valid NMEA, 5 Hz, < 2 % checksum errors; `gps.rate_hz 1` gives 1 Hz. A fix is reported but not required indoors. `#gpsraw` lines in session.log show the raw text on the wire |
 | radio | bench_radio | RC frames and MAVLink traffic arrive, telemetry goes out; optional: sticks sweep their range. Needs the transmitter on |
 | sd | bench_sd | 1 MiB write/read/verify, speeds; logging at 200 and 2000 lines/s with no errors |
 | pwm | bench_pwm | all 12 channels hold 1500 µs, sweep works, disarm turns outputs off. With a jumper from pin 2 to pin 33 the pulse width is *measured* (1490-1510 µs) |
