@@ -305,6 +305,15 @@ impl I2cDevice for Bno085 {
         };
         self.last_report = now;
     }
+
+    /// Console restart: always the full soft reset + configure (`begin` on a
+    /// running IMU only re-sends the report settings, which fixes nothing).
+    fn restart(&mut self, now: Instant) {
+        self.health.starting(now);
+        self.next = now;
+        self.step = Step::Reset;
+        self.last_report = now;
+    }
 }
 
 impl<B: I2c> I2cDriver<B> for Bno085 {

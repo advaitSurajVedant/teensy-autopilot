@@ -152,6 +152,18 @@ fn resets_configures_and_publishes() -> TestResult {
     let s = some!(imu.slot.take());
     ensure!((s.qw - h).abs() < 1e-3 && (s.qz - h).abs() < 1e-3, "got {:?}", s);
     ensure!(imu.health().ok());
+
+    // `restart imu` from the console on a running IMU: a full soft reset again,
+    // not just the settings (that is what `begin` does for a rate change).
+    chip.borrow_mut().writes.clear();
+    imu.restart(ms(500));
+    ensure!(!imu.health().ok()); // "starting" until it reports again
+    for t in 500..900 {
+        imu.poll(&mut bus, ms(t));
+    }
+    let first = some!(chip.borrow().writes.first()).clone();
+    // soft reset on the executable channel (byte 3 is the sequence number, now 1)
+    ensure!(first.len() == 5 && first[2] == 1 && first[4] == 1, "first write {:?}", first.as_slice());
     Ok(())
 }
 

@@ -27,6 +27,11 @@ pub trait I2cDevice: DeviceInfo {
     /// (Re)starts the device with its stored config. No bus traffic: the first
     /// `poll()` does the work.
     fn begin(&mut self, now: Instant);
+    /// `restart <name>` from the console: a full re-initialisation (reset and
+    /// configure), even where `begin` would only re-send settings.
+    fn restart(&mut self, now: Instant) {
+        self.begin(now);
+    }
 }
 
 /// An I2C device driver run by [`I2cManager`] on a bus of type `B`.
@@ -156,7 +161,7 @@ impl<B: I2c, const N: usize> I2cManager<B, N> {
         let mut found = false;
         for (i, d) in devices.iter_mut().enumerate() {
             if name == "all" || name == d.name() {
-                d.begin(now);
+                d.restart(now);
                 self.next[i] = now;
                 found = true;
             }
