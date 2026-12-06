@@ -98,7 +98,8 @@ Times in the logs are µs since boot (`t_us`); the CSVs convert them to `t_ms`.
 | range | bench_range | 20 Hz, ≥ 80 % valid, target at ~30 cm reads 150-600 mm; 100 ms budget gives 10 Hz |
 | gps | bench_gps | bytes arrive on pin 7, valid NMEA, 5 Hz, < 2 % checksum errors; `gps.rate_hz 1` gives 1 Hz. A fix is reported but not required indoors. `#gpsraw` lines in session.log show the raw text on the wire |
 | radio | bench_radio | RC frames and MAVLink traffic arrive, telemetry goes out; optional: sticks sweep their range. Needs the transmitter on |
-| sd | bench_sd | 1 MiB write/read/verify, speeds; logging at 200 and 2000 lines/s with no errors |
+| sd | bench_sd | 4-bit SDIO: 1 MiB write/read/verify, speeds, raw multi-block read speed; logging at 200 and 2000 lines/s with no errors |
+| sd_spi | bench_sd_spi | the same on the old bit-banged SPI driver (`--features sd-spi`), to compare speeds |
 | pwm | bench_pwm | all 12 channels hold 1500 µs, sweep works, disarm turns outputs off. No loopback capture yet on this branch: check the pulse with a scope or servo tester |
 | system | flight | all sensors healthy at their rates, state machine reaches `disarmed`, throttle stays at its disarmed value |
 
