@@ -1,8 +1,9 @@
 /target/
-/.pio/
+.pio/
 /bench_results/*/
 !/bench_results/README.md
 __pycache__/
 .venv/
 .vscode/
 *.bundle
+/.cache/
