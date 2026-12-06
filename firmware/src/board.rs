@@ -9,7 +9,7 @@
 //! | I2C sensors (LPI2C1) | 18 SDA, 19 SCL |
 //! | Rangefinder XSHUT | 32 |
 //! | Actuators ch1..12 | 2 3 4 5 6 15 22 23 28 29 36 37 |
-//! | microSD (built-in slot, driven as SPI) | 42-47 |
+//! | microSD (built-in slot, 4-bit SDIO on uSDHC1; bit-banged SPI with `sd-spi`) | 42-47 |
 
 use teensy4_bsp as bsp;
 
@@ -79,6 +79,8 @@ pub fn init_with<T>(instances: impl Into<board::Instances>, early: impl FnOnce(S
         pit,
         gpt2,
         usb,
+        #[cfg(not(feature = "sd-spi"))]
+        usdhc1,
         ..
     // RTIC has already acquired the peripherals. Taking them again panics before USB.
     } = board::t41(instances);
@@ -109,21 +111,30 @@ pub fn init_with<T>(instances: impl Into<board::Instances>, early: impl FnOnce(S
 
     clock::start(gpt2);
 
-    // SD slot (pins 42-47) in SPI mode: CS = DAT3, MOSI = CMD, MISO = DAT0, SCK = CLK.
+    // SD slot (pins 42-47) on the uSDHC1 controller, 4-bit bus like SdFat:
+    // CMD = 45, CLK = 44, DAT0 = 43, DAT1 = 42, DAT2 = 47, DAT3 = 46.
+    #[cfg(not(feature = "sd-spi"))]
+    let sd_pins = SdPins::new(usdhc1, pins.p45, pins.p44, pins.p43, pins.p42, pins.p47, pins.p46);
+
+    // Old way (`--features sd-spi`): SPI by toggling the pins.
+    // CS = DAT3, MOSI = CMD, MISO = DAT0, SCK = CLK.
     // The card needs pull-ups on its data lines (unused DAT1/DAT2 must stay high).
     use bsp::hal::iomuxc::{configure, Config, PullKeeper};
-    let pullup = Config::zero().set_pull_keeper(Some(PullKeeper::Pullup100k));
-    let (mut miso, mut dat1, mut dat2) = (pins.p43, pins.p42, pins.p47);
-    configure(&mut miso, pullup);
-    configure(&mut dat1, pullup);
-    configure(&mut dat2, pullup);
-    let sd_pins = SdPins {
-        cs: gpio3.output(pins.p46).expect("sd port"),
-        mosi: gpio3.output(pins.p45).expect("sd port"),
-        sck: gpio3.output(pins.p44).expect("sd port"),
-        miso: gpio3.input(miso).expect("sd port"),
-        _dat1: gpio3.input(dat1).expect("sd port"),
-        _dat2: gpio3.input(dat2).expect("sd port"),
+    #[cfg(feature = "sd-spi")]
+    let sd_pins = {
+        let pullup = Config::zero().set_pull_keeper(Some(PullKeeper::Pullup100k));
+        let (mut miso, mut dat1, mut dat2) = (pins.p43, pins.p42, pins.p47);
+        configure(&mut miso, pullup);
+        configure(&mut dat1, pullup);
+        configure(&mut dat2, pullup);
+        SdPins {
+            cs: gpio3.output(pins.p46).expect("sd port"),
+            mosi: gpio3.output(pins.p45).expect("sd port"),
+            sck: gpio3.output(pins.p44).expect("sd port"),
+            miso: gpio3.input(miso).expect("sd port"),
+            _dat1: gpio3.input(dat1).expect("sd port"),
+            _dat2: gpio3.input(dat2).expect("sd port"),
+        }
     };
 
     let (

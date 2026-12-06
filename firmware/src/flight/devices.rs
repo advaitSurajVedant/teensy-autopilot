@@ -81,6 +81,7 @@ impl DeviceTable {
 pub struct Requests {
     restart: u8,
     pub save_params: bool,
+    pub sd_command: Option<u8>, // 1 start, 2 stop, 3 verify, 4 status
     pub i2c_scan: bool,
 }
 

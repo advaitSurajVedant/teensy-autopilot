@@ -21,6 +21,8 @@ heapless = "0.8"
 imxrt-rt = "=0.1.8" # same version teensy4-bsp uses; build.rs makes the selftest layout
 
 [features]
+# The microSD slot defaults to 4-bit SDIO; this switches back to the old bit-banged SPI driver.
+sd-spi = []
 # Exactly one bench-* feature selects what the `bench` binary drives.
 bench-imu = []
 bench-baro = []

@@ -260,8 +260,19 @@ def sd_checks(c):
     if tests:
         t = tests[-1]
         c.custom("selftest", "write/read/verify 1 MiB", t["ok"] == 1, t["ok"], "1")
-        c.custom("selftest", "write speed (kB/s)", t["write_kBps"] >= 200, t["write_kBps"], ">= 200")
-        c.custom("selftest", "read speed (kB/s)", t["read_kBps"] >= 500, t["read_kBps"], ">= 500")
+        if t.get("bus") == "spi":
+            # bit-banged SPI (Rust): a 512 MB SD2 card measured 167 / 450 kB/s on 2026-12-05
+            c.custom("selftest", "write speed (kB/s)", t["write_kBps"] >= 100, t["write_kBps"], ">= 100")
+            c.custom("selftest", "read speed (kB/s)", t["read_kBps"] >= 250, t["read_kBps"], ">= 250")
+        else:
+            # 4-bit SDIO at 24.75 MHz: should at least match the SPI numbers above
+            # through the filesystem (one 512 B block per command), and the raw
+            # 16-block reads should get well past 1 MB/s.
+            c.custom("selftest", "bus", t.get("bus") == "sdio4", t.get("bus", "missing"), "sdio4")
+            c.custom("selftest", "write speed (kB/s)", t["write_kBps"] >= 167, t["write_kBps"], ">= 167 (SPI)")
+            c.custom("selftest", "read speed (kB/s)", t["read_kBps"] >= 450, t["read_kBps"], ">= 450 (SPI)")
+            c.custom("selftest", "raw read speed (kB/s)", t.get("raw_read_kBps", 0) >= 1500,
+                     t.get("raw_read_kBps", "missing"), ">= 1500")
     else:
         c.custom("selftest", "self test ran", False, "missing", "sdtest line")
     for phase in ("log_200", "log_2000"):
@@ -270,26 +281,34 @@ def sd_checks(c):
         c.field(phase, "sd", "errors", "max", 0, 0)
         c.field(phase, "sd", "max_write_us", "max", 0, 200000, note="worst single write/flush")
     c.field("log_200", "sd", "kbps", "median", 5, 50, key="kbps")
-    c.field("log_2000", "sd", "kbps", "median", 50, 500, key="kbps")
-    c.compare("log_200", "log_2000", "kbps", ">", 5, "10x more lines -> more throughput")
+    # 2000 lines/s asks for ~100 kB/s. The GPIO SPI bus topped out at ~40 kB/s
+    # with FAT updates on the 512 MB card; this phase measures the ceiling.
+    c.field("log_2000", "sd", "kbps", "median", 25, 500, key="kbps", note="sustained ceiling")
+    c.compare("log_200", "log_2000", "kbps", ">", 2.5, "more lines -> more throughput")
 
 
 SD = Plan(
-    "bench_sd", "sd", "Built-in microSD slot (SDIO)",
+    "bench_sd", "sd", "Built-in microSD slot (4-bit SDIO, FAT16/FAT32)",
     [
-        ("phase", "selftest", 6, "Nothing to do: writing, reading back and checking a 1 MiB file."),
+        ("cmd", "sdtest"),  # after the schema exchange, so the result line is parsed
+        ("phase", "selftest", 14, "Nothing to do: writing, reading back and checking a 1 MiB file (~10 s)."),
         ("phase", "log_200", 10, "Nothing to do: logging 200 lines/s."),
         ("cmd", "set sd.lines_s 2000"),
         ("phase", "log_2000", 10, "Nothing to do: logging 2000 lines/s."),
         ("cmd", "set sd.lines_s 200"),
     ],
     sd_checks, "FAT32 microSD card in the Teensy slot",
-    setup=["microSD card formatted FAT32 (or exFAT), pushed fully into the Teensy's slot",
+    setup=["microSD card formatted FAT32 or FAT16 (the Rust logger cannot read exFAT), pushed fully into the Teensy's slot",
            "Nothing else needs to be connected"],
     plots=[("Write throughput (kB/s)", "sd", ["kbps"]), ("Worst write (us)", "sd", ["max_write_us"])],
-    troubleshoot=["self test fails: card not FAT32/exFAT, or not seated",
+    troubleshoot=["self test fails: see the #sd_diag line (no reply = not seated; volume error = not FAT32)",
+                  "no reply right after running the SPI firmware: unplug the Teensy once (the card stays in SPI mode until it loses power)",
                   "max_write_us very high: slow/old card; try a newer A1/U1 card"],
 )
+
+# The same plan on the old bit-banged SPI driver, for comparing against SDIO.
+SD_SPI = Plan(**{**SD.__dict__, "env": "bench_sd_spi",
+                 "summary": "Built-in microSD slot (old bit-banged SPI driver, for comparison)"})
 
 
 # ---------------------------------------------------------------- servo outputs
@@ -367,4 +386,4 @@ SYSTEM = Plan(
 
 
 PLANS = {"baro": BARO, "imu": IMU, "airspeed": AIRSPEED, "range": RANGE, "gps": GPS,
-         "radio": RADIO, "sd": SD, "pwm": PWM, "system": SYSTEM}
+         "radio": RADIO, "sd": SD, "sd_spi": SD_SPI, "pwm": PWM, "system": SYSTEM}

@@ -35,6 +35,7 @@ pub struct LogRouter {
     sd: Deque<u8, 32768>,
     pub usb_data: bool,
     pub sd_enabled: bool,
+    pub sd_paused: bool,
     pub usb_dropped: u32,
     pub sd_dropped: u32,
     reported: (u32, u32),
@@ -46,6 +47,7 @@ impl Default for LogRouter {
             sd: Deque::new(),
             usb_data: true,
             sd_enabled: true,
+            sd_paused: false,
             usb_dropped: 0,
             sd_dropped: 0,
             reported: (0, 0),
@@ -82,7 +84,7 @@ impl LogRouter {
         if self.usb_data && !push(&mut self.usb, line.as_bytes()) {
             self.usb_dropped += 1;
         }
-        if self.sd_enabled && !push(&mut self.sd, line.as_bytes()) {
+        if self.sd_enabled && !self.sd_paused && !push(&mut self.sd, line.as_bytes()) {
             self.sd_dropped += 1;
         }
     }
@@ -91,7 +93,7 @@ impl LogRouter {
         if !push(&mut self.usb, bytes) {
             self.usb_dropped += 1;
         }
-        if self.sd_enabled && !push(&mut self.sd, bytes) {
+        if self.sd_enabled && !self.sd_paused && !push(&mut self.sd, bytes) {
             self.sd_dropped += 1;
         }
     }

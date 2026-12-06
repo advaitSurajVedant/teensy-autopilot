@@ -19,7 +19,7 @@
 //! | [`modes`] | modes | events + rule table -> flight state (armed? which control mode?) |
 //! | [`control`] | pid, sticks, laws, mixer, layered | state + pilot + mode -> actuator demands |
 //! | [`outputs`] | outputs | actuator demands -> pulse widths (servo calibration) |
-//! | [`drivers`] | device, i2c, bno085, ms5611, ms4525do, vl53l1x, gps, radio, servo | one folder per peripheral |
+//! | [`drivers`] | device, i2c, bno085, ms5611, ms4525do, vl53l1x, gps, radio, sdio, servo | one folder per peripheral |
 //! | [`services`] | console, telemetry, health_report | USB console, MAVLink, health lines |
 //! | [`core`] | time, health, params, log_line | building blocks used everywhere |
 //! | [`messages`] | | plain data passed between parts (no logic, so no tests) |
@@ -60,6 +60,7 @@ pub const ALL_TESTS: &[testkit::Part] = &[
     drivers::vl53l1x::tests::PART,
     drivers::gps::tests::PART,
     drivers::radio::tests::PART,
+    drivers::sdio::tests::PART,
     drivers::servo::tests::PART,
     // the autopilot cycle, stage by stage
     estimation::ahrs::tests::PART,

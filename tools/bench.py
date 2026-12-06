@@ -41,7 +41,7 @@ from bench_plans import PLANS  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 PARAM_PREFIX = {"baro": "baro.", "imu": "imu.", "airspeed": "air.", "range": "range.", "gps": "gps.",
-                "radio": "radio.", "sd": "sd.", "pwm": "pwm.", "system": ""}
+                "radio": "radio.", "sd": "sd.", "sd_spi": "sd.", "pwm": "pwm.", "system": ""}
 
 
 def git_state():

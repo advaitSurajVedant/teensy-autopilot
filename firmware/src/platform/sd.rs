@@ -1,8 +1,9 @@
-//! microSD in the Teensy 4.1's built-in slot, driven in SPI mode by toggling
-//! the slot's pins (CS = DAT3, MOSI = CMD, MISO = DAT0, SCK = CLK) and using the
-//! `embedded-sdmmc` FAT library. This is slower than the C++ branch's 4-bit SDIO
-//! (roughly 0.3-1 MB/s instead of 10+), which is plenty for logging, and much
-//! simpler than a hand-written SDIO driver.
+//! The logger on the Teensy 4.1's built-in microSD slot, using the
+//! `embedded-sdmmc` FAT16/FAT32 library on top of a block driver:
+//!
+//! * default: 4-bit SDIO on the uSDHC1 controller (`sdio.rs`, protocol in
+//!   `autopilot::drivers::sdio`), like the C++ SdFat library;
+//! * `--features sd-spi`: the older bit-banged SPI driver (`sd_spi.rs`).
 //!
 //! Same files as the C++ branch: LOGnnnn.CSV per boot, PARAMS.TXT for settings.
 
@@ -10,127 +11,25 @@ use core::fmt::Write as _;
 
 use autopilot::core::params::Params;
 use autopilot::core::{Duration, Instant, LogLine, LogOutput, SetResult};
-use embedded_hal::delay::DelayNs;
-use embedded_hal::spi::{ErrorType, Operation, SpiDevice};
-use embedded_sdmmc::{
-    Mode, RawDirectory, RawFile, RawVolume, SdCard, TimeSource, Timestamp, VolumeIdx, VolumeManager,
-};
-use teensy4_bsp::hal::gpio::{Input, Output};
+use embedded_sdmmc::{Mode, RawDirectory, RawFile, RawVolume, TimeSource, Timestamp, VolumeIdx, VolumeManager};
 
 use super::clock;
 
-pub struct SdPins {
-    pub cs: Output,
-    pub mosi: Output,
-    pub sck: Output,
-    pub miso: Input,
-    pub _dat1: Input,
-    pub _dat2: Input,
-}
+#[cfg(feature = "sd-spi")]
+pub use super::sd_spi::{Card, SdPins};
+#[cfg(not(feature = "sd-spi"))]
+pub use super::sdio::{SdPins, SdioCard as Card};
 
-/// SPI mode 0 on GPIO pins.
-pub struct BitBangSpi {
-    pins: SdPins,
-    half_period_cycles: u32,
-    init_deadline: Option<Instant>,
-}
+/// Start-up result text for the `#sd_diag` line.
+pub type Diagnostic = heapless::String<256>;
 
-#[derive(Debug)]
-pub struct InitTimeout;
-impl embedded_hal::spi::Error for InitTimeout {
-    fn kind(&self) -> embedded_hal::spi::ErrorKind { embedded_hal::spi::ErrorKind::Other }
-}
-
-const SLOW_HALF_PERIOD: u32 = 750; // ~400 kHz at 600 MHz, for card initialization
-
-impl BitBangSpi {
-    pub fn new(pins: SdPins) -> Self {
-        pins.cs.set();
-        pins.sck.clear();
-        pins.mosi.set();
-        Self {
-            pins,
-            half_period_cycles: SLOW_HALF_PERIOD,
-            init_deadline: None,
-        }
-    }
-
-    /// 80 clocks with CS high: puts the card into SPI mode.
-    pub fn wake_card(&mut self) {
-        self.init_deadline = Some(clock::now() + Duration::from_secs(2));
-        self.half_period_cycles = SLOW_HALF_PERIOD;
-        self.pins.cs.set();
-        for _ in 0..10 {
-            self.byte(0xFF);
-        }
-    }
-
-    pub fn set_fast(&mut self) {
-        self.init_deadline = None;
-        self.half_period_cycles = 0; // as fast as the GPIO block toggles
-    }
-
-    fn byte(&mut self, out: u8) -> u8 {
-        let mut input = 0u8;
-        for bit in (0..8).rev() {
-            if out & (1 << bit) != 0 {
-                self.pins.mosi.set();
-            } else {
-                self.pins.mosi.clear();
-            }
-            cortex_m::asm::delay(self.half_period_cycles);
-            self.pins.sck.set();
-            input = (input << 1) | self.pins.miso.is_set() as u8;
-            cortex_m::asm::delay(self.half_period_cycles);
-            self.pins.sck.clear();
-        }
-        input
-    }
-}
-
-impl ErrorType for BitBangSpi {
-    type Error = InitTimeout;
-}
-
-impl SpiDevice for BitBangSpi {
-    fn transaction(&mut self, operations: &mut [Operation<'_, u8>]) -> Result<(), InitTimeout> {
-        // The library's nested retry counts assume fast SPI. On this GPIO bus,
-        // an absent card delayed USB startup and starved the console for tens
-        // of seconds. Bound acquisition by real time, including all retries.
-        if self.init_deadline.is_some_and(|deadline| clock::now() >= deadline) {
-            self.pins.cs.set();
-            return Err(InitTimeout);
-        }
-        self.pins.cs.clear();
-        for op in operations {
-            match op {
-                Operation::Read(buf) => buf.iter_mut().for_each(|b| *b = self.byte(0xFF)),
-                Operation::Write(buf) => buf.iter().for_each(|&b| {
-                    self.byte(b);
-                }),
-                Operation::Transfer(read, write) => {
-                    for i in 0..read.len().max(write.len()) {
-                        let r = self.byte(*write.get(i).unwrap_or(&0xFF));
-                        if let Some(slot) = read.get_mut(i) {
-                            *slot = r;
-                        }
-                    }
-                }
-                Operation::TransferInPlace(buf) => buf.iter_mut().for_each(|b| *b = self.byte(*b)),
-                Operation::DelayNs(ns) => clock::delay_us(*ns / 1000 + 1),
-            }
-        }
-        self.pins.cs.set();
-        self.byte(0xFF); // one extra byte with CS high releases MISO
-        Ok(())
-    }
-}
-
-pub struct Delay;
-impl DelayNs for Delay {
-    fn delay_ns(&mut self, ns: u32) {
-        cortex_m::asm::delay(ns / 2 + 1); // 600 MHz: ~0.6 cycles per ns, rounded up
-    }
+/// What the logger needs from a card driver besides block access.
+pub trait CardStart: embedded_sdmmc::BlockDevice + Sized {
+    fn from_pins(pins: SdPins) -> Self;
+    /// (Re)starts the card. Writes "card_mb=.. type=.. bus=.." or what failed.
+    fn start(&mut self, diag: &mut Diagnostic) -> bool;
+    /// "sdio4" or "spi".
+    fn bus(&self) -> &'static str;
 }
 
 /// No real-time clock: every file gets the same date.
@@ -147,8 +46,6 @@ impl TimeSource for NoClock {
         }
     }
 }
-
-type Card = SdCard<BitBangSpi, Delay>;
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct SdStats {
@@ -184,10 +81,12 @@ pub struct SdLogger {
     root: Option<RawDirectory>,
     file: Option<RawFile>,
     name: heapless::String<16>,
+    pub diagnostic: Diagnostic,
     pending: heapless::Vec<u8, CHUNK>,
     ok: bool,
     bytes: u32,
     interval_bytes: u32,
+    checksum: u32,
     errors: u32,
     max_write_us: u32,
     last_flush: Instant,
@@ -196,17 +95,19 @@ pub struct SdLogger {
 
 impl SdLogger {
     pub fn new(pins: SdPins) -> Self {
-        let card = SdCard::new(BitBangSpi::new(pins), Delay);
+        let card = Card::from_pins(pins);
         Self {
             mgr: VolumeManager::new(card, NoClock),
             volume: None,
             root: None,
             file: None,
             name: heapless::String::new(),
+            diagnostic: heapless::String::new(),
             pending: heapless::Vec::new(),
             ok: false,
             bytes: 0,
             interval_bytes: 0,
+            checksum: 2166136261,
             errors: 0,
             max_write_us: 0,
             last_flush: Instant::ZERO,
@@ -225,26 +126,31 @@ impl SdLogger {
         if self.root.is_some() {
             return true;
         }
-        let card_ok = self.mgr.device(|card| {
-            card.mark_card_uninit();
-            card.spi(|s| s.wake_card());
-            let ok = card.num_bytes().is_ok(); // initializes the card at low speed
-            card.spi(|s| s.set_fast());
-            ok
-        });
-        if !card_ok {
+        self.diagnostic.clear();
+        let diagnostic = &mut self.diagnostic;
+        if !self.mgr.device(|card| card.start(diagnostic)) {
             return false;
         }
-        let Ok(volume) = self.mgr.open_raw_volume(VolumeIdx(0)) else {
-            return false;
+        let volume = match self.mgr.open_raw_volume(VolumeIdx(0)) {
+            Ok(v) => v,
+            Err(e) => {
+                let _ = write!(
+                    self.diagnostic,
+                    "volume:{:?} (needs FAT16/FAT32 in partition 1; exFAT cards are not supported)",
+                    e
+                );
+                return false;
+            }
         };
         match self.mgr.open_root_dir(volume) {
             Ok(root) => {
                 self.volume = Some(volume);
                 self.root = Some(root);
+                let _ = write!(self.diagnostic, "mounted");
                 true
             }
-            Err(_) => {
+            Err(e) => {
+                let _ = write!(self.diagnostic, "root_dir:{:?}", e);
                 let _ = self.mgr.close_volume(volume);
                 false
             }
@@ -254,9 +160,13 @@ impl SdLogger {
     /// Mounts the card and opens a new LOGnnnn.CSV. Safe to call again after a failure.
     pub fn begin(&mut self) -> bool {
         self.ok = false;
-        if let Some(f) = self.file.take() {
-            let _ = self.mgr.close_file(f);
+        if self.file.is_some() && !self.stop() {
+            return false;
         }
+        self.pending.clear();
+        self.bytes = 0;
+        self.interval_bytes = 0;
+        self.checksum = 2166136261;
         if !self.mount() {
             self.errors += 1;
             self.root = None;
@@ -309,8 +219,12 @@ impl SdLogger {
         for chunk in data.chunks(CHUNK) {
             if self.pending.len() + chunk.len() > CHUNK {
                 self.write_pending();
+                if !self.ok { return false; }
             }
             let _ = self.pending.extend_from_slice(chunk);
+        }
+        for &byte in data {
+            self.checksum = (self.checksum ^ byte as u32).wrapping_mul(16777619);
         }
         self.bytes = self.bytes.wrapping_add(data.len() as u32);
         self.interval_bytes = self.interval_bytes.wrapping_add(data.len() as u32);
@@ -331,6 +245,46 @@ impl SdLogger {
             }
             self.max_write_us = self.max_write_us.max((clock::now_us() - start) as u32);
         }
+    }
+
+    /// Flush and close before removing power/card. Returns false on any write failure.
+    pub fn stop(&mut self) -> bool {
+        if self.file.is_none() { return true; }
+        self.write_pending();
+        let mut success = self.ok;
+        if let Some(f) = self.file.take() {
+            if self.mgr.close_file(f).is_err() {
+                self.errors += 1;
+                success = false;
+            }
+        }
+        self.ok = false;
+        success
+    }
+
+    /// Read the closed session back and compare its length and FNV-1a checksum.
+    /// Refuses while writing. Never changes the file.
+    pub fn verify(&mut self) -> (bool, u32) {
+        if self.file.is_some() || self.name.is_empty() { return (false, 0); }
+        let Some(root) = self.root else { return (false, 0); };
+        let Ok(f) = self.mgr.open_file_in_dir(root, self.name.as_str(), Mode::ReadOnly)
+            else { return (false, 0); };
+        let mut block = [0u8; 512];
+        let mut count = 0u32;
+        let mut hash = 2166136261u32;
+        let mut good = true;
+        loop {
+            match self.mgr.read(f, &mut block) {
+                Ok(0) => break,
+                Ok(n) => {
+                    count = count.wrapping_add(n as u32);
+                    for &byte in &block[..n] { hash = (hash ^ byte as u32).wrapping_mul(16777619); }
+                }
+                Err(_) => { good = false; break; }
+            }
+        }
+        good &= self.mgr.close_file(f).is_ok();
+        (good && count == self.bytes && hash == self.checksum, count)
     }
 
     pub fn take_stats(&mut self, now: Instant) -> SdStats {
@@ -412,7 +366,26 @@ impl SdLogger {
         applied
     }
 
-    /// Writes `bytes` to SDTEST.BIN, reads it back and compares.
+    /// "sdio4" or "spi".
+    pub fn bus(&mut self) -> &'static str {
+        self.mgr.device(|card| card.bus())
+    }
+
+    /// Raw multi-block read speed straight off the card (no filesystem), kB/s.
+    /// Read-only. SDIO only (the SPI driver reads one block per command).
+    #[cfg(not(feature = "sd-spi"))]
+    pub fn raw_read_kbps(&mut self, kib: u32) -> Option<f32> {
+        if !self.mount() {
+            return None;
+        }
+        self.mgr.device(|card| {
+            let blocks = card.info().map(|i| i.blocks).unwrap_or(0);
+            let count = (kib * 2).min(blocks);
+            card.raw_read_kbps(0, count).ok()
+        })
+    }
+
+    /// Writes a new TESTnnnn.BIN, reads it back and compares; existing files are preserved.
     /// Returns (ok, write kB/s, read kB/s).
     pub fn self_test(&mut self, bytes: u32) -> (bool, f32, f32) {
         if !self.mount() {
@@ -420,12 +393,18 @@ impl SdLogger {
         }
         let root = self.root.unwrap();
         let pattern = |i: u32| (i.wrapping_mul(31).wrapping_add(7)) as u8;
-        let Ok(f) = self
-            .mgr
-            .open_file_in_dir(root, "SDTEST.BIN", Mode::ReadWriteCreateOrTruncate)
-        else {
-            return (false, 0.0, 0.0);
-        };
+        let mut name: heapless::String<16> = heapless::String::new();
+        let mut created = None;
+        for i in 0..10_000u32 {
+            name.clear();
+            let _ = write!(name, "TEST{:04}.BIN", i);
+            match self.mgr.open_file_in_dir(root, name.as_str(), Mode::ReadWriteCreate) {
+                Ok(f) => { created = Some(f); break; }
+                Err(embedded_sdmmc::Error::FileAlreadyExists) => continue,
+                Err(_) => return (false, 0.0, 0.0),
+            }
+        }
+        let Some(f) = created else { return (false, 0.0, 0.0); };
         let mut block = [0u8; 512];
         let start = clock::now_us();
         let mut done = 0u32;
@@ -441,7 +420,7 @@ impl SdLogger {
         let write_kbps = bytes as f32 / ((clock::now_us() - start) as f32 / 1000.0);
         let Ok(f) = self
             .mgr
-            .open_file_in_dir(root, "SDTEST.BIN", Mode::ReadOnly)
+            .open_file_in_dir(root, name.as_str(), Mode::ReadOnly)
         else {
             return (false, write_kbps, 0.0);
         };
@@ -461,7 +440,7 @@ impl SdLogger {
         }
         let read_kbps = bytes as f32 / ((clock::now_us() - start) as f32 / 1000.0);
         let _ = self.mgr.close_file(f);
-        let _ = self.mgr.delete_entry_in_dir(root, "SDTEST.BIN");
+        let _ = self.mgr.delete_entry_in_dir(root, name.as_str());
         (ok, write_kbps, read_kbps)
     }
 }

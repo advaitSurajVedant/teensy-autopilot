@@ -17,6 +17,7 @@ pub mod i2c;
 pub mod ms4525do;
 pub mod ms5611;
 pub mod radio;
+pub mod sdio;
 pub mod servo;
 pub mod vl53l1x;
 
