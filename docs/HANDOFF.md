@@ -38,6 +38,7 @@ sticks from a RadioMaster Pocket, runs the control loop at 100 Hz and logs to th
    Pitch and heading are probably wrong in a ground station.
 6. **Tune the stabilize gains.**
 7. **Check accuracy:** the rangefinder against a ruler, the airspeed against known airflow.
+8. **Faster SD writes**, if you want to log more. The Rust driver writes one 512-byte block at a time.
 
 ## Known problems
 
@@ -64,4 +65,4 @@ The bugs that took the longest to find, and why they happened, are in
 |---|---|
 | Code and docs | this repository, branch `main` |
 | Board slides, KiCad schematic, weekly updates, demo video | the TeensyPilot site on Teams: `Autopilot_V0_overview.pptx` (slides 10 to 32) and the `V0_board_KiCad_schematic` folder |
-| The log of every test run, by date | `AGENT_LOG.md` on the `agent/bringup` branch |
+| The log of every test run, by date | in an earlier commit: [Rust](https://github.com/advaitSurajVedant/teensy-autopilot/blob/c1f0f7553f3151729e3d91acdc59ea93ff8c5171/rust/AGENT_LOG.md), [C++](https://github.com/advaitSurajVedant/teensy-autopilot/blob/c1f0f7553f3151729e3d91acdc59ea93ff8c5171/cpp/AGENT_LOG.md) |
