@@ -14,6 +14,13 @@ File g_log;  // only touched by the task that owns the SdLogger
 constexpr const char* kParamsFile = "PARAMS.TXT";
 }  // namespace
 
+// The next begin() starts the card from scratch: it may have been taken out or swapped.
+void SdLogger::card_error() {
+    ++errors_;
+    ok_ = false;
+    mounted_ = false;
+}
+
 bool SdLogger::begin() {
     ok_ = false;
     if (!config_.enabled) return false;
@@ -31,7 +38,7 @@ bool SdLogger::begin() {
             break;
         }
     }
-    if (!ok_) ++errors_;
+    if (!ok_) card_error();
     last_flush_ms_ = millis();
     return ok_;
 }
@@ -43,8 +50,7 @@ bool SdLogger::write(const char* data, size_t len) {
     const uint32_t took = micros() - start;
     if (took > max_write_us_) max_write_us_ = took;
     if (written != len) {
-        ++errors_;
-        ok_ = false;  // stop writing; a restart of the sd task will try again
+        card_error();  // the sd task calls begin() again every 5 s
         return false;
     }
     bytes_ += len;
@@ -59,10 +65,7 @@ void SdLogger::flush_if_due(uint32_t now_ms) {
     g_log.flush();
     const uint32_t took = micros() - start;
     if (took > max_write_us_) max_write_us_ = took;
-    if (g_log.getWriteError()) {
-        ++errors_;
-        ok_ = false;
-    }
+    if (g_log.getWriteError()) card_error();
 }
 
 bool SdLogger::save_params(const ParamRegistry& params) {

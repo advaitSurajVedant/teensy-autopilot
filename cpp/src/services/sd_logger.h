@@ -56,6 +56,8 @@ public:
     bool self_test(uint32_t bytes, float& write_kbps, float& read_kbps);
 
 private:
+    void card_error();
+
     SdConfig& config_;
     bool ok_ = false;
     bool mounted_ = false;

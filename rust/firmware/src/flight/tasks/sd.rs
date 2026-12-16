@@ -83,7 +83,9 @@ pub async fn sd_task(mut cx: Context<'_>) {
             .requests
             .lock(|r| core::mem::take(&mut r.save_params))
         {
-            let ok = cx.shared.settings.lock(|s| sd.save_params(s));
+            // Copy first: the control loop reads the settings too, and it must not wait for the card.
+            let values = cx.shared.settings.lock(|s| s.values);
+            let ok = sd.save_params(&values);
             let mut l = LogLine::start("#params_saved", now);
             l.b(ok);
             cx.shared.logs.lock(|logs| logs.push_meta(l.finish()));
