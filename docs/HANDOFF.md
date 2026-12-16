@@ -20,7 +20,7 @@ sticks from a RadioMaster Pocket, runs the control loop at 100 Hz and logs to th
 | **Arming, manual, stabilize, failsafe** | **Only in the unit tests.** The flight firmware hasn't been armed on the board. |
 | **Control gains** | **Placeholders.** Nobody has tuned them. |
 | **Flight** | **Never flown.** |
-| PCB | Will probably use another student's design. |
+| PCB | Will probably use another student's design. If its pins don't match [WIRING.md](WIRING.md), change them in `rust/firmware/src/board.rs`. |
 
 ## What's left
 
