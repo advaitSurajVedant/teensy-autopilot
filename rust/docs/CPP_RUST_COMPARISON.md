@@ -1,51 +1,44 @@
-# C++ / Rust hardware comparison and offline plan
+# I2C timing, and why two sensors failed in Rust at first
 
-> Working notes from 2026-11-30, kept for the reasoning. Both problems described here (the IMU and the
-> rangefinder failing in Rust) are fixed, and everything has run together since. Current state:
-> [HANDOFF.md](../../docs/HANDOFF.md).
+On 2026-11-30 the BNO085 IMU and the VL53L1X rangefinder worked with the C++ test firmware but not with the Rust
+firmware, on the same wiring. This page has what was different and what fixed it. The other bring-up bugs are in
+[TESTING.md](TESTING.md#hardware-bring-up-findings).
 
-Advait resumed hardware testing on 2026-11-30. Working Rust branch: agent/bringup; C++ reference: codex/cpp-hardware-comparison (1c24a51).
-
-## Evidence and what it establishes
-
-| Device | Rust | C++ on unchanged wiring | Interpretation |
+| Device | C++ | Rust before | Rust after |
 |---|---|---|---|
-| BNO085 | Arbitration errors, no sustained stream | 13/13 stationary bench; 50/100/200 Hz sweep passes | Rust transport/configuration needs investigation; hardware supports streaming |
-| VL53L1X | No ACK after reset | Valid distances near 1.3 m, but slower than requested and invalid returns too | Not simply a disconnected device; no calibrated accuracy claim |
-| GPS | 5 Hz and baud/rate sweep PASS | Not yet retested on C++ | Retain Rust GPS fixes |
-| Barometer | Bench/configuration sweep PASS | Not yet retested on C++ | Use as bus regression control |
+| BNO085 | 50, 100 and 200 Hz | bus errors, no steady stream | 50, 100 and 200 Hz, both rotation modes |
+| VL53L1X | valid distances near 1.3 m | no answer after reset | passes at 5, 10, 20 and 50 Hz |
+| MS5611 and GPS | not retested | worked | worked |
 
-Evidence: bench_results/imu/20261130-115217, imu/20261130-115256-config, range/20261130-115456; Rust reports indexed by docs/SENSOR_CONFIGURATIONS.md. C++ range's target phase was skipped, so the overall bench remains FAIL. Its interrupted sweep is partial evidence only.
+So the wiring and the sensors were fine. The problem was how the Rust firmware ran the bus and started the sensors.
+The fixes went in together, so it isn't known how much each one mattered. What was measured afterwards is in
+[SENSOR_CONFIGURATIONS.md](SENSOR_CONFIGURATIONS.md#measured-on-the-hardware).
 
-## Ordered offline work
+## I2C timing
 
-1. **IMU mode lifecycle:** both implementations enable a new rotation report without disabling the old one. Reproduce in Rust with captured fake commands, disable the inactive report, preserve the report type while decoding and discard queued old-mode reports. Test round-trip mode changes and gyro-only silence.
-2. **I2C parity candidate:** compare installed Teensy WireIMXRT.cpp with imxrt-hal 0.6.1 and teensy4-bsp 0.6.0. Wire uses oscillator 24 MHz, filters, longer bus-idle detection and explicit pad drive/pulls; BSP defaults to 8 MHz ideal timing and inherited pad settings. Match Wire's known-working settings in the platform layer, without changing control clocks or external dependencies. Build-only is not proof of sensor recovery.
-3. **Range lifecycle:** compare Pololu init (reset release then 5 ms boot delay, model ID check, bounded waits) with ULD split calibration. Add realistic reset/boot-delay fakes and fix any demonstrated scheduling issue. Keep 500 ms calibration deadline. Do not replace the driver or tune periods blindly: the C++ rate discrepancy still needs measured investigation.
-4. **Offline validation:** run the full PC suite, upload-helper tests, and build all Rust environments. Commit small verified steps; log hardware candidates as unverified.
+The Rust firmware uses the same settings as Arduino's `Wire` on the Teensy 4.1. The main change is the clock the bus
+counts from: 24 MHz, not the 8 MHz the board support package (BSP) uses by default. The timing is in
+`firmware/src/platform/i2c.rs`, and the clock and pins are set in `firmware/src/board.rs`.
 
-## Next board session (only after user resumes)
+| Setting | 400 kHz | 100 kHz |
+|---|---:|---:|
+| `CLKHI` / `CLKLO` | 26 / 28 | 55 / 59 |
+| `SETHOLD` / `DATAVD` | 18 / 12 | 40 / 25 |
+| `FILTSDA` and `FILTSCL` | 2 | 5 |
+| Prescaler | 1 | 2 |
+| `BUSIDLE` | 3600 | 3000 |
 
-- Upload selftest with automatic retries and verify hello; check barometer first as a bus control.
-- Run IMU/range separately; record address ACK, model ID/boot stage, controller status and complete configuration. Do not infer wiring failure merely from an initialization failure.
-- Rerun IMU rate/mode sweep and range configuration sweep; verify restored defaults. Use known target for range accuracy and physical rotation for IMU axes.
-- If parity restores streaming, compare one timing difference at a time to establish cause. If not, inspect SHTP chunk/repeated-header handling and repeated-start/STOP behavior against the C++ implementation.
-- Run integrated flight, verify 100 Hz and unchanged unarmed throttle 1000 us / surfaces 1500 us. Missing radio/airspeed must still prevent arming.
+- The pin settings match `Wire` too: open drain, the internal 22 kΩ pull-ups, and hysteresis.
+- If SCL is held low for about 15 ms, the transfer counts as failed.
+- The FIFO settings stay at the hardware library's defaults, because it reads bytes differently from `Wire`.
+- **Don't call the BSP's `board::lpi2c` after this setup.** It assumes the 8 MHz clock.
 
-Range rate reference: ST UM2510 explains that an intermeasurement period below the actual timing budget can double the observed period. This is a hypothesis for the C++ rate result, not an established diagnosis: https://www.st.com/resource/en/user_manual/um2510-a-guide-to-using-the-vl53l1x-ultra-lite-driver-stmicroelectronics.pdf
+`python tools/test.py platform/i2c --board` reads the registers back on the Teensy and checks them.
 
-## Offline changes completed
+## Starting the sensors
 
-- `5c3efd6`: four fake regressions demonstrated IMU lifecycle bugs and early range probing; all 115 host tests pass after fixes. Existing range timeout and unavailable-device behavior remains checked.
-- I2C parity candidate uses the same 24 MHz oscillator root as Wire. At 400 kHz: CLKHI/CLKLO 26/28, SETHOLD/DATAVD 18/12, filters 2/2, BUSIDLE 3600; at 100 kHz: 55/59, 40/25, filters 5/5, prescale 2, BUSIDLE 3000. Pin-low timeout is ~15 ms. Pads use open drain, SION, hysteresis, 22 kOhm pull-up, drive R0/4, medium speed, fast slew, matching Wire. HAL polling FIFO watermarks remain unchanged because its single-byte receive path differs from Wire.
-- The clock-root change is limited to LPI2C. Never call the BSP's `board::lpi2c` helper afterward: it assumes 8 MHz. Recovery preserves the timing registers. Added a selftest readback check to verify active timing after the next upload.
-- These electrical settings are a controlled comparison candidate, not a proven root-cause fix. No hardware was accessed after the pause request.
-- Range boot readiness now tests bit 0 as Pololu does, rather than the ULD dependency's whole-byte equality. Fake status 3 failed before and passes after; current suite is 116 tests. Board diagnostics include the raw boot register. Earlier raw logs had a NACK immediately after each reset, followed by no further logged I2C errors during boot polling; this makes boot-delay/status handling worth testing, but does not establish the actual successful-read byte on that run.
-
-## Resumed hardware result
-
-Rust checkpoint 9775577 now passes IMU and range hardware selftests, all 90 logic cases, five platform checks, barometer and GPS. Combined fixes restore sensor operation; individual timing/boot contributions have not yet been isolated. Evidence: selftest/20261130-124847 through 124900. Sustained configuration sweeps follow.
-
-### Warm-upload recovery fix (4a13972)
-
-IMU sweep passed at 50/100/200 Hz and both rotation modes (imu/20261130-125003-config). Range selftest passed but its isolated bench after an IMU upload got stuck BUS_BUSY. Wire's force_clock() revealed a missing recovery mechanism: resetting the controller does not finish a slave transfer interrupted by upload. Added bounded open-drain clocks and STOP, preserving pin mux/direction afterward. Fake tests cover a nine-clock release and a permanently held SCL. Range then passed 42/42 sweep checks without a power cycle (range/20261130-125415-config), including 50/20/10/5 Hz and restored defaults. Distance accuracy remains unverified without a known target.
+- **IMU:** changing the rotation mode turns the old report off first. Otherwise the BNO085 keeps sending both.
+- **Rangefinder:** the driver waits 5 ms after reset before the first read, checks only bit 0 of the boot status
+  (its library compares the whole byte), and gives calibration 500 ms.
+- **Stuck bus after an upload:** an upload can reset the Teensy in the middle of a transfer, which leaves a sensor
+  holding SDA low. The firmware clocks SCL up to nine times and sends a STOP to free it.
