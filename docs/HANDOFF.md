@@ -20,25 +20,21 @@ sticks from a RadioMaster Pocket, runs the control loop at 100 Hz and logs to th
 | **Arming, manual, stabilize, failsafe** | **Only in the unit tests.** The flight firmware hasn't been armed on the board. |
 | **Control gains** | **Placeholders.** Nobody has tuned them. |
 | **Flight** | **Never flown.** |
-| V0 power board | KiCad schematic drawn, not checked. No PCB layout yet. |
+| PCB | Will probably use another student's design. |
 
 ## What's left
 
 1. **Move the breadboard to a perfboard.** [WIRING.md](WIRING.md) has the schematic, every connection and how to
    check it.
-2. **Check the KiCad schematic, then lay out the PCB.** Open questions:
-   - Is the 3.3 V LDO needed? All five sensors run fine from the Teensy's own 3.3 V pin.
-   - Should the buck converter be tested on the bench before the board is ordered?
-   - Do the ESCs and servos run straight from the battery, or from a step-down on the board?
-3. **Test the servo outputs**, first with a scope, then with one servo, then with an ESC. Props off.
+2. **Test the servo outputs**, first with a scope, then with one servo, then with an ESC. Props off.
    [The steps](BENCH_TESTING.md#servo-outputs).
-4. **Arm it on the bench** with the Pocket, props off. Try the mode switch, then turn the Pocket off and check that
+3. **Arm it on the bench** with the Pocket, props off. Try the mode switch, then turn the Pocket off and check that
    it goes to failsafe. The arm switch logic was changed on 2026-12-16 and has only run in the unit tests.
-5. **Check the directions** by turning the board by hand ([what to expect](CONTROL.md#directions-not-checked-yet)).
+4. **Check the directions** by turning the board by hand ([what to expect](CONTROL.md#directions-not-checked-yet)).
    Pitch and heading are probably wrong in a ground station.
-6. **Tune the stabilize gains.**
-7. **Check accuracy:** the rangefinder against a ruler, the airspeed against known airflow.
-8. **Faster SD writes**, if you want to log more. The Rust driver writes one 512-byte block at a time.
+5. **Tune the stabilize gains.**
+6. **Check accuracy:** the rangefinder against a ruler, the airspeed against known airflow.
+7. **Faster SD writes**, if you want to log more. The Rust driver writes one 512-byte block at a time.
 
 ## Known problems
 
@@ -46,8 +42,9 @@ sticks from a RadioMaster Pocket, runs the control loop at 100 Hz and logs to th
   running. Things to try: shorter wires, external pull-ups, 100 kHz instead of 400 kHz (`set i2c.hz 100000`, `save`,
   then reboot with the card in), and a logic analyzer on SDA and SCL. `rust/tools/flight_soak.py` counts the errors
   over a minute.
-- **The Rust flight firmware almost fills its code memory:** about 189 of 192 KB. The next feature may not fit.
-  [What to do then](../rust/docs/ARCHITECTURE.md#memory).
+- **The Rust flight firmware is close to its code size limit:** 189 KB of the 192 KB set aside for code. The Teensy
+  itself has plenty of memory left, so if a new feature doesn't fit,
+  [raise the limit](../rust/docs/ARCHITECTURE.md#memory). It's one line.
 - **Teensy uploads often fail on the first try.** The tools try three times. If it keeps waiting, press the button on
   the Teensy.
 - **The radio has two modes.** The Rust firmware needs the Pocket and receiver in MAVLink mode, and the C++ test bench
@@ -64,5 +61,5 @@ The bugs that took the longest to find, and why they happened, are in
 | What | Where |
 |---|---|
 | Code and docs | this repository, branch `main` |
-| Board slides, KiCad schematic, weekly updates, demo video | the TeensyPilot site on Teams: `Autopilot_V0_overview.pptx` (slides 10 to 32) and the `V0_board_KiCad_schematic` folder |
+| Slides (`Autopilot_V0_overview.pptx`), weekly updates, demo video | the TeensyPilot site on Teams |
 | The log of every test run, by date | in an earlier commit: [Rust](https://github.com/advaitSurajVedant/teensy-autopilot/blob/c1f0f7553f3151729e3d91acdc59ea93ff8c5171/rust/AGENT_LOG.md), [C++](https://github.com/advaitSurajVedant/teensy-autopilot/blob/c1f0f7553f3151729e3d91acdc59ea93ff8c5171/cpp/AGENT_LOG.md) |

@@ -84,8 +84,19 @@ pull-ups, and a 15 ms limit on how long a sensor may hold the clock low.
 
 ## Memory
 
-The code runs from fast memory (ITCM). `flight` and `bench` have 192 KB of it, and **the flight firmware already uses
-about 189 KB.** When it stops fitting, the linker says:
+The code runs from fast memory (ITCM). teensy4-bsp's linker script always sets 192 KB of it aside for code, and **the
+flight firmware already uses 189 KB.** The rest of the Teensy is mostly empty:
+
+| Memory | Size | Used by `flight` |
+|---|---|---|
+| Fast, for code (ITCM) | 192 KB | 189 KB |
+| Fast, for data (DTCM) | 320 KB | 118 KB, with a 64 KB stack |
+| Slower RAM (OCRAM) | 512 KB | 83 KB |
+| Flash | 7936 KB | 260 KB |
+
+The C++ version doesn't have this limit. The Arduino tools set aside as much as its code needs.
+
+When the code stops fitting, the linker says:
 
 ```
 error: section '.text' will not fit in region 'ITCM': overflowed by 6508 bytes
