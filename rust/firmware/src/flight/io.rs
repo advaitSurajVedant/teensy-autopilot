@@ -38,10 +38,9 @@ pub fn read_inputs(
         ..Default::default()
     };
     events.lock(|q| {
-        while let Some(e) = q.pop_front() {
-            if input.requests.push(e).is_err() {
-                break;
-            }
+        while !input.requests.is_full() {
+            let Some(e) = q.pop_front() else { break };
+            let _ = input.requests.push(e);
         }
     });
     input

@@ -1,30 +1,22 @@
-// V0 board wiring (Autopilot V0 overview deck, "Teensy pin allocation").
-// Change wiring here and nowhere else.
+// V0 board wiring. The schematic is in docs/WIRING.md.
+//
+// The I2C and serial pins come with the port, so there is nothing to set for them here.
+// The port is picked in app/flight_main.cpp and bench/bench_main.cpp.
+//   Wire     18 SDA, 19 SCL  BNO085, MS5611, MS4525DO, VL53L1X
+//   Serial1  0 RX, 1 TX      ELRS receiver (RadioMaster XR1 Nano)
+//   Serial2  7 RX, 8 TX      GPS (Adafruit PA1010D)
+//   SDIO     42 to 47        the Teensy's own microSD slot
 #pragma once
 
 #include <cstdint>
 
 namespace ap::board {
 
-// GPS, J4: Adafruit Mini GPS (PA1010D) on hardware Serial2 (RX2 = 7, TX2 = 8).
-constexpr uint8_t kGpsRxPin = 7;
-constexpr uint8_t kGpsTxPin = 8;
-
-// ELRS receiver, J3: RadioMaster XR1 Nano (MAVLink) on Serial1 (RX1 = 0, TX1 = 1).
-constexpr uint8_t kRadioRxPin = 0;
-constexpr uint8_t kRadioTxPin = 1;
-
-// I2C sensors, J5-J8: BNO085, MS5611, MS4525DO, VL53L1X on Wire (SDA = 18, SCL = 19).
-constexpr uint8_t kI2cSdaPin = 18;
-constexpr uint8_t kI2cSclPin = 19;
-
-// Rangefinder enable (VL53L1X XSHUT), J8 pin 4.
+// Rangefinder XSHUT (held low to keep the VL53L1X in reset).
 constexpr uint8_t kRangeXshutPin = 32;
 
-// Actuator header J10, channels 1..12 in order (all PWM-capable pins).
+// Servo and ESC outputs, channels 1..12 in order (all PWM-capable pins).
 constexpr int kServoChannels = 12;
 constexpr uint8_t kServoPins[kServoChannels] = {2, 3, 4, 5, 6, 15, 22, 23, 28, 29, 36, 37};
-
-// microSD: the Teensy's built-in SDIO slot (pins 42-47), no wiring needed.
 
 }  // namespace ap::board

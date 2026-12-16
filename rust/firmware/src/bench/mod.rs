@@ -10,7 +10,7 @@
 //! | bench-sd | `targets/sd.rs` |
 //! | bench-pwm | `targets/pwm.rs` |
 
-use autopilot::core::params::{ParamInfo, ParamKind, Params, REBOOT};
+use autopilot::core::params::Params;
 use autopilot::core::{Health, Instant, LogLine, LogOutput};
 use firmware::platform::{i2c::SensorBus, sd::SdPins, uart::UartPort};
 use teensy4_bsp::hal::gpio::Output;
@@ -80,48 +80,6 @@ pub trait BenchTarget: Default {
     }
     fn help(&self) -> &'static [&'static str] {
         &[]
-    }
-}
-
-/// The target's parameters plus the bench-wide ones (i2c.hz).
-pub struct BenchParams<'a> {
-    pub target: &'a mut Target,
-    pub i2c_khz: &'a mut i32,
-}
-
-static I2C_INFO: ParamInfo = ParamInfo {
-    name: "i2c.hz",
-    kind: ParamKind::Int,
-    min: 100_000.0,
-    max: 400_000.0,
-    flags: REBOOT,
-    help: "I2C clock",
-};
-
-impl Params for BenchParams<'_> {
-    fn count(&self) -> usize {
-        1 + self.target.params_ref().count()
-    }
-    fn info(&self, i: usize) -> &'static ParamInfo {
-        if i == 0 {
-            &I2C_INFO
-        } else {
-            self.target.params_ref().info(i - 1)
-        }
-    }
-    fn get(&self, i: usize) -> f32 {
-        if i == 0 {
-            (*self.i2c_khz * 1000) as f32
-        } else {
-            self.target.params_ref().get(i - 1)
-        }
-    }
-    fn store(&mut self, i: usize, v: f32) {
-        if i == 0 {
-            *self.i2c_khz = (v / 1000.0) as i32;
-        } else {
-            self.target.params().store(i - 1, v);
-        }
     }
 }
 

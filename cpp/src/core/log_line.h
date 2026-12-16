@@ -2,7 +2,7 @@
 //
 // Every log stream also has a schema line "#schema,<stream>,t_ms,<names...>"
 // so the host tools can split one serial capture into one CSV per stream.
-// The Rust branch writes the exact same format, so tools/ works with both.
+// The Rust version writes the same format, with time as t_us, so tools/ works with both.
 #pragma once
 
 #include <cstdarg>

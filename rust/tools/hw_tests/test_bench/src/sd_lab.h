@@ -47,8 +47,8 @@ inline bool mount(const char *cmd) {
     sd.end();
     if (code) {
       char why[120];
-      snprintf(why, sizeof why, "no answer (error 0x%02X): no card or not seated; after the Rust logger: "
-               "power-cycle", code);
+      snprintf(why, sizeof why, "no answer (error 0x%02X): no card or not seated; after an SPI-mode "
+               "firmware: power-cycle", code);
       fail(cmd, why);
     } else {
       fail(cmd, "card answers but has no FAT16/FAT32/exFAT filesystem");

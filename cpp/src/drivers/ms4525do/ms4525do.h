@@ -4,6 +4,7 @@
 // a status flag saying whether it is new. At startup the first `zero_samples`
 // readings are averaged to find the zero offset (keep the pitot still and covered
 // from wind while powering up), unless air.zero_pa is set to a non-zero value.
+// "restart airspeed" measures it again.
 #pragma once
 
 #include <cstdint>
@@ -55,6 +56,7 @@ private:
     Periodic timer_;
     int32_t zero_count_ = 0;
     double zero_sum_ = 0;
+    float measured_zero_pa_ = 0;
 };
 
 }  // namespace ap

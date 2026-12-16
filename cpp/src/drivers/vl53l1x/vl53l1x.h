@@ -8,6 +8,7 @@
 
 #include <cstdint>
 
+#include "config/board_pins.h"
 #include "drivers/device.h"
 #include "messages/samples.h"
 
@@ -19,7 +20,7 @@ namespace ap {
 
 struct Vl53l1xConfig {
     int32_t address = 0x29;
-    int32_t xshut_pin = 32;
+    int32_t xshut_pin = board::kRangeXshutPin;
     int32_t distance_mode = 2;  // 0 short (1.3 m), 1 medium (3 m), 2 long (4 m)
     int32_t budget_ms = 50;     // timing budget per measurement
     int32_t period_ms = 50;     // >= budget

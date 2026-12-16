@@ -5,7 +5,7 @@
 //!   `autopilot::drivers::sdio`), like the C++ SdFat library;
 //! * `--features sd-spi`: the older bit-banged SPI driver (`sd_spi.rs`).
 //!
-//! Same files as the C++ branch: LOGnnnn.CSV per boot, PARAMS.TXT for settings.
+//! Same files as the C++ version: LOGnnnn.CSV per boot, PARAMS.TXT for settings.
 
 use core::fmt::Write as _;
 
@@ -157,11 +157,23 @@ impl SdLogger {
         }
     }
 
-    /// Mounts the card and opens a new LOGnnnn.CSV. Safe to call again after a failure.
+    /// Forgets the card, so the next `mount()` starts it from scratch.
+    fn unmount(&mut self) {
+        if let Some(root) = self.root.take() {
+            let _ = self.mgr.close_dir(root);
+        }
+        if let Some(volume) = self.volume.take() {
+            let _ = self.mgr.close_volume(volume);
+        }
+    }
+
+    /// Mounts the card and opens a new LOGnnnn.CSV. Safe to call again after a failure
+    /// or `stop()`: the card may have been swapped since, so it's started from scratch.
     pub fn begin(&mut self) -> bool {
         self.ok = false;
-        if self.file.is_some() && !self.stop() {
-            return false;
+        if !self.name.is_empty() {
+            self.stop();
+            self.unmount();
         }
         self.pending.clear();
         self.bytes = 0;
@@ -169,7 +181,6 @@ impl SdLogger {
         self.checksum = 2166136261;
         if !self.mount() {
             self.errors += 1;
-            self.root = None;
             return false;
         }
         let root = self.root.unwrap();

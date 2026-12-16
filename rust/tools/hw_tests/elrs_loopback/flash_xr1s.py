@@ -18,15 +18,13 @@ stay in their bootloader until you power-cycle them.
 Recovery: if an XR1 doesn't answer the "bl" command, hold its BIND button while powering
 it on (ROM bootloader) and run this again with --only <tx|rx> --no-reboot-cmd.
 
-Needs: git, Python 3.9+ with pyserial, PlatformIO, internet (GitHub + artifactory.expresslrs.org).
+Needs: git, Python 3.10+ with pyserial, PlatformIO, internet (GitHub + artifactory.expresslrs.org).
 """
 from __future__ import annotations
 
 import argparse
 import io
 import json
-import os
-import shutil
 import subprocess
 import sys
 import time
@@ -36,6 +34,9 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
+sys.path.insert(0, str(ROOT / "tools"))
+from firmware_upload import pio_command  # noqa: E402
+
 WORK = HERE / ".elrs"
 BRIDGE = ROOT / "tools" / "hw_tests" / "elrs_bridge"
 VERSION = "3.6.4"
@@ -65,25 +66,15 @@ def need_pyserial():
         run([sys.executable, "-m", "pip", "install", "pyserial"], check=True)
 
 
-def pio() -> str:
-    exe = shutil.which("pio")
-    if exe:
-        return exe
-    fallback = Path.home() / ".platformio" / "penv" / ("Scripts/pio.exe" if os.name == "nt" else "bin/pio")
-    if fallback.exists():
-        return str(fallback)
-    raise SystemExit("PlatformIO (pio) not found.")
-
-
 def upload(project: Path, what: str):
-    """Teensy uploads fail about half the time on this setup: try 3 times."""
-    for attempt in range(1, 4):
-        say(f"Uploading {what} to the Teensy (attempt {attempt} of 3)")
-        if run([pio(), "run", "-d", project, "-t", "upload"]).returncode == 0:
-            time.sleep(2)
-            return
-        time.sleep(3)
-    raise SystemExit(f"Uploading {what} failed 3 times: press the Teensy's button and run this again.")
+    """Builds and uploads a sketch. The upload itself is tried three times (firmware_upload.py)."""
+    pio = pio_command()
+    if not pio:
+        raise SystemExit("PlatformIO not found. Install it with: pip install platformio")
+    say(f"Uploading {what} to the Teensy")
+    if run([*pio, "run", "-d", project, "-t", "upload"]).returncode:
+        raise SystemExit(f"Uploading {what} failed. Press the Teensy's button and run this again.")
+    time.sleep(2)
 
 
 def teensy_port(timeout_s: float = 20) -> str:

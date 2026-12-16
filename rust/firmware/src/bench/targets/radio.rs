@@ -23,11 +23,6 @@ pub struct Target {
     telemetry: Telemetry,
     stats: Periodic,
 }
-impl Target {
-    pub fn params_ref(&self) -> &dyn Params {
-        &self.cfg
-    }
-}
 impl BenchTarget for Target {
     const NAME: &'static str = "bench_radio";
     const DEVICE: &'static str = "radio";

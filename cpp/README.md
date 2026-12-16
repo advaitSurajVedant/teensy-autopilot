@@ -1,76 +1,81 @@
-# Raven autopilot V0: C++ / FreeRTOS
+# Raven autopilot V0: C++
 
-Flight software for the V0 avionics board (Teensy 4.1). This is the first version, kept as a reference.
-The [Rust version](../rust/) is the one in use. It has the same layout, log format and bench tools.
+The first version, on FreeRTOS, kept as a reference. **Use the [Rust version](../rust/README.md) for new work.**
 
-## Hardware
+Its sensor drivers have run on the board, and the dashboard's test program still uses copies of them. **The flight
+firmware here builds and passes its unit tests, but it has never run on the board.** Like in the Rust version, the servo
+outputs are untested, the control gains are placeholders, and it has never flown.
 
-Schematic and every connection: [../docs/WIRING.md](../docs/WIRING.md).
+Both versions use the same pins, parameters and log lines, so the shared pages apply to this one too:
+[wiring](../docs/WIRING.md), [control](../docs/CONTROL.md), [parameters](../docs/PARAMETERS.md),
+[log format](../docs/LOG_FORMAT.md), [drivers](../docs/DRIVERS.md) and [bench testing](../docs/BENCH_TESTING.md).
 
-| Device | Part | Bus | Teensy pins |
-|---|---|---|---|
-| AHRS | BNO085 | I2C 0x4A | 18 SDA, 19 SCL |
-| Barometer | MS5611 (GY-63) | I2C 0x77 | 18, 19 |
-| Airspeed | MS4525DO + pitot | I2C 0x28 | 18, 19 |
-| Rangefinder | VL53L1X | I2C 0x29 + XSHUT | 18, 19, 32 |
-| GPS | Adafruit Mini GPS PA1010D | Serial2, NMEA | 7 RX, 8 TX |
-| ELRS receiver | RadioMaster XR1 Nano | Serial1, MAVLink 460800 | 0 RX, 1 TX |
-| Logging | microSD | built-in SDIO | 42-47 |
-| Actuators | 12 PWM channels | | 2 3 4 5 6 15 22 23 28 29 36 37 |
+## Setup
 
-Wiring is in exactly one file: `src/config/board_pins.h`.
+Install Git and Python the way the [Rust version](../rust/README.md#setup) says. Then, in this folder (`cpp/`):
 
-## Quick start
-
+Windows
+```bat
+python -m venv .venv
+.venv\Scripts\pip install platformio pyserial matplotlib
+.venv\Scripts\activate
+```
+macOS and Linux
 ```sh
-pip install platformio pyserial matplotlib
-pio run -e flight -t upload             # the autopilot
-python tools/bench.py list              # bring-up tests, one peripheral at a time
-python tools/bench.py run baro          # upload, record, change config, check, report
-python tools/host_tests.py              # unit tests on your PC (no board)
+python3 -m venv .venv
+.venv/bin/pip install platformio pyserial matplotlib
+source .venv/bin/activate
 ```
 
-Bring each peripheral up on its own first (only that sensor plugged in), then run
-`python tools/bench.py run system`. See [docs/BENCH_TESTING.md](docs/BENCH_TESTING.md).
+If PowerShell refuses the last line, type `cmd` first.
+
+## Using it
+
+```sh
+pio run -e flight                 # build the flight firmware (add -t upload to upload it)
+python tools/host_tests.py        # unit tests on the PC. Needs g++ or clang++ (MinGW on Windows).
+python tools/bench.py run baro    # test one sensor, with graphs and a report
+python tools/dashboard.py         # the older dashboard, with its own test firmware
+```
+
+Leave the servo pins empty. The flight firmware sends pulses on outputs 1 to 4 as soon as it boots.
+
+The [dashboard in `rust/tools`](../rust/README.md#the-dashboard) is newer and shows more.
 
 ## Where things are
 
 ```
-src/config/         board_pins.h: the wiring
-src/core/           time, health, params, log lines (no hardware)
-src/drivers/        one folder per peripheral; all share drivers/device.h
-src/platform/       Teensy wrappers for Wire / Serial used by our drivers
-src/messages/       data passed between modules (samples, vehicle state)
-src/state_machine/  table-driven state machine; flight_rules.cpp holds the rules
-src/algorithms/     estimator, controllers (manual / stabilize / failsafe), PID, mixer
-src/services/       console, logging to SD, MAVLink telemetry, health reports
-src/app/            flight_core (whole pipeline, no RTOS) + flight_main (FreeRTOS tasks)
-src/bench/          the single-peripheral bring-up firmware
-test/               host unit tests + a simulated bench_baro
-tools/              bench.py (bring-up + reports), host_tests.py
+src/config/         board_pins.h: the servo pins and XSHUT. The other pins come with the port.
+src/app/            flight_core: one control cycle, no RTOS. flight_main.cpp: the FreeRTOS tasks.
+src/state_machine/  arming, flight states and failsafe. flight_rules.cpp is the whole rule table.
+src/algorithms/     estimator, control laws, PID, mixer
+src/drivers/        one folder per device
+src/services/       console, SD logging, telemetry, health reports
+src/core/           parameters, log lines, time
+src/messages/       the data passed between parts
+src/platform/       the Teensy's I2C and serial ports
+src/bench/          the one-device-at-a-time test firmware, and the dashboard firmware
+test/               unit tests
+tools/              bench tool, dashboard, unit test runner
 ```
 
-## Common changes
+How it fits together is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), and adding a sensor in
+[docs/ADDING_A_PERIPHERAL.md](docs/ADDING_A_PERIPHERAL.md).
 
-| To change... | Edit |
+| To change | Edit |
 |---|---|
-| a pin | `src/config/board_pins.h` |
-| a setting (rates, gains, channel mapping) | nothing: `set <name> <value>` on the USB console or from a ground station, then `save` (PARAMS.TXT on the SD card) |
-| a default setting | the module's `Config` struct (e.g. `Ms5611Config` in `drivers/ms5611/ms5611.h`) |
-| when the vehicle arms / fails safe | `src/state_machine/flight_rules.cpp` (one row per transition) |
-| which surface a channel drives | `outN.func` parameters (aileron, elevator, throttle, rudder, elevons, V-tail, RC passthrough) |
-| the control law | add a `Controller` in `src/algorithms/`, point a state at it in `flight_rules.cpp` |
-| the estimator | implement `Estimator` (`src/algorithms/estimator.h`), swap it in `src/app/flight_core.h` |
-| add a peripheral | [docs/ADDING_A_PERIPHERAL.md](docs/ADDING_A_PERIPHERAL.md) |
+| a setting | nothing. `set <name> <value>` on the USB console, then `save`. |
+| a default | the device's `Config` struct, for example `Ms5611Config` in `src/drivers/ms5611/ms5611.h` |
+| when it arms or fails safe | `src/state_machine/flight_rules.cpp`, one row per transition |
+| the control law | add a `Controller` in `src/algorithms/` and point a state at it in `flight_rules.cpp` |
+| the estimator | implement `Estimator` (`src/algorithms/estimator.h`) and use it in `src/app/flight_core.h` |
 
-More: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), and
-[docs/RUST_VS_CPP.md](docs/RUST_VS_CPP.md) for how the two versions compare.
+Many files in `src/` are copied into `rust/tools/hw_tests/test_bench/src/`. If you change one, change both.
 
-## Status
+## Unit tests
 
-Compiles for the Teensy 4.1 (flight and all 8 bench firmwares) and passes the host unit tests
-(`tools/host_tests.py`, 35 tests, run with sanitizers).
+`tools/host_tests.py` compiles everything that has no hardware in it and runs `test/`. The first run downloads the
+MAVLink headers. The BNO085, VL53L1X, SD card and FreeRTOS code isn't covered, because it needs the Arduino libraries.
 
-The sensor drivers have run on the hardware: the IMU and airspeed benches pass, and all the sensors read live in
-the test bench firmware ([details](docs/SENSOR_CONFIGURATIONS.md#measured-on-the-hardware)). **The flight
-firmware itself hasn't been run on the board.** The Stabilize controller's gains are placeholders.
+Add a test with `TEST(name) { CHECK(...); CHECK_NEAR(a, b, tolerance); }` in `test/test_drivers.cpp` or
+`test/test_logic.cpp`. `test/fakes.h` has a fake I2C bus, serial port and log.

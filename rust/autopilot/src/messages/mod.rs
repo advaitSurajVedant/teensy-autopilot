@@ -1,5 +1,5 @@
 //! Plain data passed between drivers, tasks and algorithms. Each sample knows
-//! how to log itself; field names match the C++ branch exactly.
+//! how to log itself; field names match the C++ version exactly.
 use crate::core::{Instant, LogLine};
 
 pub mod vehicle;

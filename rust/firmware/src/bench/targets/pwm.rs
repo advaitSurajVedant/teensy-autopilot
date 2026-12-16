@@ -28,11 +28,6 @@ pub struct Target {
     sweep: Option<(usize, Instant)>, // (channel or 12 = all, start time)
     log_timer: Periodic,
 }
-impl Target {
-    pub fn params_ref(&self) -> &dyn Params {
-        &self.cfg
-    }
-}
 fn parse_channel(s: &str) -> Option<usize> {
     if s == "all" {
         return Some(CHANNELS);

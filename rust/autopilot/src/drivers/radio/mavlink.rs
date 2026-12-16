@@ -1,8 +1,8 @@
 //! Minimal MAVLink v2 codec for the messages V0 uses (common dialect).
 //!
 //! Wire format and CRC_EXTRA values come from the official C library
-//! (mavlink/c_library_v2, the commit pinned in the C++ branch). The unit tests
-//! compare our bytes with bytes produced by that library (tests/mavlink_golden.rs).
+//! (mavlink/c_library_v2, the commit pinned in cpp/platformio.ini). The tests
+//! compare our bytes with bytes produced by that library (tests.rs, golden_frames.inc).
 
 pub const STX_V2: u8 = 0xFD;
 pub const STX_V1: u8 = 0xFE;

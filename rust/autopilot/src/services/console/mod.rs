@@ -1,4 +1,4 @@
-//! Text commands on the USB serial port, identical to the C++ branch.
+//! Text commands on the USB serial port, identical to the C++ version.
 //!
 //! Replies are '#' lines so they can share the stream with data. Every command is
 //! echoed as `#cmd,<t_us>,<line>` and every change as `#param_set,<t_us>,<name>,<value>`,

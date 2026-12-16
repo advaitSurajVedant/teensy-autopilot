@@ -2,7 +2,7 @@
 // tools/hw_tests/test_bench (radio + every sensor + SD card).
 // The Teensy plays BOTH ends of an ExpressLRS link, driven from the PC.
 //
-//   PC (radio_lab.py, keyboard = RadioMaster Pocket)
+//   PC (tools/test_bench.py, keyboard = RadioMaster Pocket)
 //     |  USB serial: "rc 1500 1500 988 ..."   "up hello"   "down hi"   "ping"
 //   Teensy as HANDSET ---CRSF 400k---> XR1 A (flashed RX-as-TX) ~~~ 2.4 GHz ~~~ XR1 B (receiver)
 //   Teensy as FLIGHT CONTROLLER <---CRSF 420k--- XR1 B
@@ -27,7 +27,7 @@
 //   echo <text>                     replies with the text
 //   status                          replies with state, LQ and RSSI
 //
-// Wiring (unchanged from the loopback test):
+// Wiring (tools/hw_tests/elrs_loopback/README.md):
 //   A RX <- pin 17 (TX4), A TX -> pin 16 (RX4)     B RX <- pin 1 (TX1), B TX -> pin 0 (RX1)
 //   XR1 5 V / GND from the bench supply, its GND joined to the Teensy GND.
 

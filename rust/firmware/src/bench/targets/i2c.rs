@@ -42,12 +42,6 @@ impl<K: BenchI2c> Default for I2cTarget<K> {
     }
 }
 
-impl<K: BenchI2c> I2cTarget<K> {
-    pub fn params_ref(&self) -> &dyn Params {
-        &self.cfg
-    }
-}
-
 impl<K: BenchI2c> BenchTarget for I2cTarget<K> {
     const NAME: &'static str = K::NAME;
     const DEVICE: &'static str = K::DEVICE;

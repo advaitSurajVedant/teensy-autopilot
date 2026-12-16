@@ -19,7 +19,7 @@ Results go to bench_results/<device>/<YYYYmmdd-HHMMSS>/:
     <stream>.csv   one CSV per data stream, with the phase of each row
     report.json    the same as report.md, machine readable
 
-Needs: Python 3.9+, pyserial, matplotlib, PlatformIO for uploads:
+Needs: Python 3.10+, pyserial, matplotlib, PlatformIO for uploads:
     pip install pyserial matplotlib platformio
     (uv: uv run --with pyserial --with matplotlib --with platformio python tools/bench.py ...)
 """
@@ -78,8 +78,17 @@ def show_setup(plan, auto):
         input("\nWired up? Press Enter to build and upload... ")
 
 
+def wait_for_firmware(link, view, limit_s=60):
+    """Until the first line arrives, so the first phase isn't empty (the simulation compiles first)."""
+    deadline = time.monotonic() + limit_s
+    while not link.snapshot(0) and time.monotonic() < deadline:
+        view.wait(0.5, "Waiting for the firmware...")
+
+
 def run_plan(name, args):
     plan = PLANS[name]
+    if args.auto and plan.needs_person:
+        raise SystemExit(f"'{name}' moves the servo outputs, so it has to ask first. Run it without --auto.")
     show_setup(plan, args.auto)
     if not args.no_upload:
         upload(plan.env)
@@ -92,6 +101,7 @@ def run_plan(name, args):
     skipped = set()
     shown = 0
     try:
+        wait_for_firmware(link, view)
         view.wait(1.5, "Connecting...")  # let the board boot / settle
         for cmd in ("hello", "schema", f"params {PARAM_PREFIX[name]}".strip()):
             link.send(cmd)
@@ -143,13 +153,14 @@ def finish(name, out, lines, port, skipped=()):
     plan = PLANS[name]
     session = benchlib.Session.parse(lines)
     session.write_csvs(out)
-    checker = benchlib.Checker(session)
+    checker = benchlib.Checker(session, skipped)
     plan.checks(checker)
     plots = plan.plots or benchplot.auto_plots(session.schemas)
     has_plot = benchplot.plot_session(session, plots, out / "plots.png", f"{name}: {plan.summary}")
     write_report(name, plan, out, session, checker, port, skipped, has_plot)
     verdict = "PASS" if checker.passed else "FAIL"
-    print(f"\n{verdict}: {sum(r.passed for r in checker.results)}/{len(checker.results)} checks. Report: {out / 'report.md'}")
+    left_out = f" Skipped, needs a person: {', '.join(sorted(skipped))}." if skipped else ""
+    print(f"\n{verdict}: {sum(r.passed for r in checker.results)}/{len(checker.results)} checks.{left_out} Report: {out / 'report.md'}")
     return 0 if checker.passed else 1
 
 
@@ -166,7 +177,7 @@ def write_report(name, plan, out, session, checker, port, skipped, has_plot=Fals
         "config_at_start": params, "config_changes": changes,
         "checks": [r.__dict__ for r in checker.results],
     }
-    (out / "report.json").write_text(json.dumps(info, indent=2))
+    (out / "report.json").write_text(json.dumps(info, indent=2), encoding="utf-8")
     md = [f"# Bench report: {name} - {info['verdict']}", "",
           f"- **Device:** {plan.summary}", f"- **Connected:** {plan.needs}",
           f"- **When:** {info['time']} on {info['host']} ({port})",
@@ -247,7 +258,9 @@ def monitor(args):
 def recheck(folder):
     folder = Path(folder)
     name = folder.parent.name
-    return finish(name, folder, benchlib.read_session_log(folder / "session.log"), "offline")
+    report = folder / "report.json"
+    skipped = json.loads(report.read_text(encoding="utf-8")).get("skipped_phases", []) if report.exists() else []
+    return finish(name, folder, benchlib.read_session_log(folder / "session.log"), "offline", skipped)
 
 
 def main():

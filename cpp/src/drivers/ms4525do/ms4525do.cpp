@@ -69,16 +69,14 @@ void Ms4525do::poll(uint32_t now_ms) {
     // Startup zeroing: average the first readings, then use them as the offset.
     if (config_.zero_pa == 0.0f && zero_count_ < config_.zero_samples) {
         zero_sum_ += raw.pressure_pa;
-        if (++zero_count_ == config_.zero_samples) {
-            config_.zero_pa = static_cast<float>(zero_sum_ / zero_count_);
-            if (config_.zero_pa == 0.0f) config_.zero_pa = 1e-6f;  // keep "zeroed" true
-        }
+        if (++zero_count_ == config_.zero_samples) measured_zero_pa_ = static_cast<float>(zero_sum_ / zero_count_);
         return;
     }
+    const float zero_pa = config_.zero_pa != 0.0f ? config_.zero_pa : measured_zero_pa_;
 
     AirspeedSample s;
     s.t_ms = now_ms;
-    s.diff_pa = raw.pressure_pa - config_.zero_pa;
+    s.diff_pa = raw.pressure_pa - zero_pa;
     s.temp_c = raw.temp_c;
     s.airspeed_mps = ms4525::airspeed_from_pressure(s.diff_pa, config_.air_density);
     publish(s);

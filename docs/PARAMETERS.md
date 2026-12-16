@@ -1,223 +1,111 @@
 # Parameters
 
-This page answers: which settings the flight firmware has, what each one does, its default and range, and when a change takes effect.
+Every setting of the flight firmware. Both versions have the same 123, with the same names and defaults.
 
-Checked against the code on 2026-12-15.
+## Changing one
 
-## Count
-
-Both versions register the same 123 flight parameters: 51 named one by one, plus 6 per output channel for 12 channels (72). The 51 names are identical in both versions.
-
-| Version | Named | Per channel | Total | Command, run in the version's folder |
-|---|---|---|---|---|
-| C++ | 51 | 72, from a `snprintf` loop in `Mixer::register_params` | 123 | `grep -rhoE 'add_(int\|float)\("[a-z0-9_.]+"' src --include=*.cpp --exclude-dir=bench \| wc -l` |
-| Rust | 51 | 12 from `function_params!`, 60 from `calibration_params!` | 123 | `grep -rhE '^\s+[a-z_0-9.]+: (Int\|Float) "' autopilot/src firmware/src/flight --include=*.rs --exclude=tests.rs \| wc -l` |
-
-From: [mixer.cpp](../cpp/src/algorithms/mixer.cpp), [mixer/mod.rs](../rust/autopilot/src/control/mixer/mod.rs), [outputs/mod.rs](../rust/autopilot/src/outputs/mod.rs)
-
-The bench and dashboard firmwares register extra parameters. They are not listed here.
-
-## When a change applies
-
-| Flag | Meaning |
+| How | What to do |
 |---|---|
-| live | used from the next cycle or poll |
-| restart | applied when the device restarts: console `restart <device>`, or the driver re-initialising after errors |
-| reboot | read once at boot. Save it, then reboot. |
+| USB console (the dashboard's Console tab, or any serial monitor) | `set baro.osr 1024`, then `save` |
+| Ground station over the radio | the usual parameter screen (MAVLink `PARAM_SET`), then `save` on the console |
+| SD card | edit `PARAMS.TXT`, one `name=value` per line |
 
-From: [params.h](../cpp/src/core/params.h), [params/mod.rs](../rust/autopilot/src/core/params/mod.rs)
+- `save` writes every parameter to `PARAMS.TXT`, and the firmware reads that file at boot. Without a card, changes
+  are gone after a reboot.
+- `get <name>` shows one parameter, `params baro.` shows every one that starts with `baro.`.
+- A value outside the range is refused.
 
-The only flag that differs between the versions is `log.ctrl_hz`: reboot in C++, live in Rust.
+The last column of the tables below is when a change takes effect:
+
+| Applies | When |
+|---|---|
+| now | on the next cycle |
+| restart | after `restart <device>` on the console (`imu`, `baro`, `airspeed`, `range`, `gps`, `radio` or `all`) |
+| reboot | after `save` and a reboot |
 
 ## System
 
-| Name | Default | Unit | Range | What it does | Version |
-|---|---|---|---|---|---|
-| `sys.loop_hz` | 100 | Hz | 20..400 | Control loop rate. Reboot. C++ period is `1000 / hz` ms, integer division. Rust period is `1e6 / hz` µs. | both |
-| `sys.req_air` | 1 | 0/1 | 0..1 | Airspeed sensor must be ok to be "sensors ready" and to arm. Live. | both |
-| `sys.req_gps` | 0 | 0/1 | 0..1 | GPS fix must be valid to be "sensors ready" and to arm. Live. | both |
-| `sys.console_arm` | 0 | 0/1 | 0..1 | Allow `arm` and `disarm` from the USB console. Live. | both |
+| Name | Default | Range | What it does | Applies |
+|---|---|---|---|---|
+| `sys.loop_hz` | 100 | 20 to 400 | control loop rate, Hz | reboot |
+| `sys.req_air` | 1 | 0, 1 | 1 = the airspeed sensor has to work before it arms | now |
+| `sys.req_gps` | 0 | 0, 1 | 1 = it needs a GPS fix before it arms | now |
+| `sys.console_arm` | 0 | 0, 1 | 1 = allow `arm` and `disarm` on the USB console. Doesn't affect the ground station. | now |
+| `i2c.hz` | 400000 | 100000 to 1000000 | sensor bus speed. Rust only has two: 400000 and up is 400 kHz, anything lower is 100 kHz. | reboot |
+| `pwm.rate_hz` | 50 | 40 to 400 | servo frame rate, Hz | reboot |
+| `log.ctrl_hz` | 20 | 0 to 100 | rate of the `est`, `ctrl` and `pwm` log lines, 0 = off | now (C++: reboot) |
+| `log.rc_hz` | 10 | 0 to 100 | rate of the `rc` log lines, 0 = off | now |
+| `log.sd` | 1 | 0, 1 | also log to the SD card | now |
 
-From: [flight_core.cpp](../cpp/src/app/flight_core.cpp), [flight_core.h](../cpp/src/app/flight_core.h), [config.rs](../rust/autopilot/src/app/config.rs), [events.rs](../rust/autopilot/src/modes/events.rs)
+## Sticks and switches
 
-## RC input
+| Name | Default | Range | What it does | Applies |
+|---|---|---|---|---|
+| `rc.roll_ch`, `rc.pitch_ch`, `rc.thr_ch`, `rc.yaw_ch` | 1, 2, 3, 4 | 1 to 8 | channel of each stick | now |
+| `rc.arm_ch`, `rc.mode_ch` | 5, 6 | 1 to 8 | channel of the arm and mode switches | now |
+| `rc.timeout_ms` | 500 | 100 to 5000 | the radio counts as lost after this long without sticks | now |
+| `rc.thr_low_us` | 1100 | 900 to 1300 | the throttle counts as low at or below this | now |
 
-RC means radio control: the pilot's 8 channels in µs. All are live.
+## Estimator and stabilize
 
-| Name | Default | Unit | Range | What it does | Version |
-|---|---|---|---|---|---|
-| `rc.thr_ch` | 3 | channel | 1..8 | Throttle channel, for flying and for the arming check | both |
-| `rc.arm_ch` | 5 | channel | 1..8 | Arm switch channel | both |
-| `rc.mode_ch` | 6 | channel | 1..8 | Mode switch channel. ≥ 1500 µs selects stabilize. | both |
-| `rc.timeout_ms` | 500 | ms | 100..5000 | RC counts as lost when the last sample is older than this | both |
-| `rc.thr_low_us` | 1100 | µs | 900..1300 | Throttle counts as low at or below this | both |
-| `rc.roll_ch` | 1 | channel | 1..8 | Roll stick channel | both |
-| `rc.pitch_ch` | 2 | channel | 1..8 | Pitch stick channel | both |
-| `rc.yaw_ch` | 4 | channel | 1..8 | Yaw stick channel | both |
+The gains are placeholders. Nobody has tuned them. [CONTROL.md](CONTROL.md#control-laws) has the formulas.
 
-From: [flight_core.cpp](../cpp/src/app/flight_core.cpp), [event_detector.h](../cpp/src/state_machine/event_detector.h), [config.rs](../rust/autopilot/src/app/config.rs), [events.rs](../rust/autopilot/src/modes/events.rs), [sticks/mod.rs](../rust/autopilot/src/control/sticks/mod.rs)
+| Name | Default | Range | What it does | Applies |
+|---|---|---|---|---|
+| `est.mount_roll`, `est.mount_pitch`, `est.mount_yaw` | 0 | ±180, ±90, ±180 | how the IMU is turned in the airframe, degrees | now |
+| `est.gps_min_sats` | 6 | 4 to 20 | satellites needed for a valid position | now |
+| `stab.max_roll` | 45 | 5 to 80 | bank angle at full stick, degrees | now |
+| `stab.max_pitch` | 25 | 5 to 60 | pitch angle at full stick, degrees | now |
+| `stab.roll_kp`, `stab.pitch_kp` | 0.8 | 0 to 10 | P gain, output per radian | now |
+| `stab.roll_ki`, `stab.pitch_ki` | 0.1 | 0 to 10 | I gain, output per radian second | now |
+| `stab.roll_kd`, `stab.pitch_kd` | 0.05 | 0 to 2 | D gain on the gyro, output per radian per second | now |
 
-## Estimator
+## Servo outputs
 
-AHRS means attitude and heading reference system; here the BNO085 IMU. All are live.
+`N` is 1 to 12. These all apply now. [CONTROL.md](CONTROL.md#servo-outputs) has the function codes.
 
-| Name | Default | Unit | Range | What it does | Version |
-|---|---|---|---|---|---|
-| `est.mount_roll` | 0 | deg | -180..180 | Roll of the IMU board relative to the airframe | both |
-| `est.mount_pitch` | 0 | deg | -90..90 | Pitch of the IMU board relative to the airframe | both |
-| `est.mount_yaw` | 0 | deg | -180..180 | Yaw of the IMU board relative to the airframe | both |
-| `est.gps_min_sats` | 6 | satellites | 4..20 | Fewer satellites than this means GPS not valid | both |
+| Name | Default | Range | What it does |
+|---|---|---|---|
+| `outN.func` | 1, 2, 3, 4 on outputs 1 to 4, 0 on the rest | 0 to 18 | what the output drives |
+| `outN.min` | 1000 | 800 to 2200 | pulse at -1, or at no throttle, µs |
+| `outN.trim` | 1500 | 800 to 2200 | pulse at 0, µs |
+| `outN.max` | 2000 | 800 to 2200 | pulse at +1, or at full throttle, µs |
+| `outN.rev` | 0 | 0, 1 | 1 = reversed |
+| `outN.disarm` | 1500 on 1, 2 and 4, 1000 on 3, 0 on the rest | 0 to 2200 | pulse while disarmed, µs. 0 = no pulses. |
 
-From: [estimator.cpp](../cpp/src/algorithms/estimator.cpp), [ahrs/mod.rs](../rust/autopilot/src/estimation/ahrs/mod.rs)
+## Sensors
 
-## Stabilize law
+| Name | Default | Range | What it does | Applies |
+|---|---|---|---|---|
+| `imu.rate_hz` | 100 | 1 to 400 | report rate, Hz. Keep it at 20 or more: the IMU counts as lost after 100 ms without data. | restart |
+| `imu.game_rot` | 0 | 0, 1 | 1 = attitude without the magnetometer | restart |
+| `imu.timeout_ms` | 1000 | 100 to 10000 | restart the IMU after this long without data | now |
+| `baro.osr` | 4096 | 256 to 4096 | oversampling: 256, 512, 1024, 2048 or 4096. Lower is faster and noisier. | restart |
+| `baro.temp_every` | 5 | 1 to 100 | pressure readings per temperature reading | now |
+| `air.range_psi` | 1 | 0.1 to 15 | full scale of the sensor, ± psi | now |
+| `air.type` | 0 | 0, 1 | the sensor's output type: 0 = A, 1 = B | now |
+| `air.period_ms` | 20 | 5 to 1000 | time between readings. Keep it at 100 or less: the sensor counts as lost after 200 ms. | now |
+| `air.zero_pa` | 0 | -500 to 500 | pressure offset, Pa. 0 = measure it at startup. | now |
+| `air.reverse` | 0 | 0, 1 | 1 = the two tubes are swapped | now |
+| `air.density` | 1.225 | 0.5 to 1.5 | air density, kg/m³ | now |
+| `range.mode` | 2 | 0 to 2 | 0 short, 1 medium, 2 long. In Rust 1 is also long. | restart |
+| `range.budget_ms` | 50 | 20 to 500 | time per measurement: 20, 33, 50, 100, 200 or 500. Rust doesn't start the sensor with any other value. | restart |
+| `range.period_ms` | 50 | 20 to 1000 | time between measurements. The sensor uses the longer of the two. Keep it below 500. | restart |
+| `gps.rate_hz` | 5 | 1 to 10 | positions per second. Use 57600 baud for 10. | restart |
+| `gps.baud` | 9600 | 9600 to 115200 | 9600, 19200, 38400, 57600 or 115200 | restart |
 
-All are live. The gain defaults are placeholders and have not been flight-tested.
+## Radio
 
-| Name | Default | Unit | Range | What it does | Version |
-|---|---|---|---|---|---|
-| `stab.max_roll` | 45 | deg | 5..80 | Bank angle at full roll stick | both |
-| `stab.max_pitch` | 25 | deg | 5..60 | Pitch angle at full pitch stick | both |
-| `stab.roll_kp` | 0.8 | per rad | 0..10 | Roll P gain | both |
-| `stab.roll_ki` | 0.1 | per rad·s | 0..10 | Roll I gain | both |
-| `stab.roll_kd` | 0.05 | per rad/s | 0..2 | Roll D gain, on the gyro rate p | both |
-| `stab.pitch_kp` | 0.8 | per rad | 0..10 | Pitch P gain | both |
-| `stab.pitch_ki` | 0.1 | per rad·s | 0..10 | Pitch I gain | both |
-| `stab.pitch_kd` | 0.05 | per rad/s | 0..2 | Pitch D gain, on the gyro rate q | both |
+| Name | Default | Range | What it does | Applies |
+|---|---|---|---|---|
+| `radio.baud` | 460800 | 9600 to 2000000 | has to match the receiver | restart |
+| `radio.sysid` | 1 | 1 to 254 | our MAVLink system id. Rust ignores sticks sent to another id. | reboot |
+| `tel.att_hz` | 10 | 0 to 50 | `ATTITUDE` messages per second | now |
+| `tel.pos_hz` | 5 | 0 to 20 | `GLOBAL_POSITION_INT` | now |
+| `tel.hud_hz` | 5 | 0 to 20 | `VFR_HUD` | now |
+| `tel.gps_hz` | 2 | 0 to 10 | `GPS_RAW_INT` | now |
 
-From: [controller.cpp](../cpp/src/algorithms/controller.cpp), [controller.h](../cpp/src/algorithms/controller.h), [stabilize.rs](../rust/autopilot/src/control/laws/stabilize.rs)
+## Not parameters
 
-The integrator limit 0.2 and output limit 1.0 are fixed in code. See [CONTROL.md](CONTROL.md).
-
-## Outputs and mixer
-
-N is 1 to 12. All are live. The mixer turns roll, pitch, yaw and throttle demands into one value per channel.
-
-| Name | Default | Unit | Range | What it does | Version |
-|---|---|---|---|---|---|
-| `outN.func` | 1, 2, 3, 4 on channels 1 to 4; 0 on 5 to 12 | code | 0..18 | Channel function: 0 none, 1 aileron, 2 elevator, 3 throttle, 4 rudder, 5/6 elevon left/right, 7/8 V-tail left/right, 11 to 18 RC passthrough of channel 1 to 8 | both |
-| `outN.min` | 1000 | µs | 800..2200 | Pulse at -1, or at throttle 0 | both |
-| `outN.trim` | 1500 | µs | 800..2200 | Pulse at 0 | both |
-| `outN.max` | 2000 | µs | 800..2200 | Pulse at +1, or at full throttle | both |
-| `outN.rev` | 0 | 0/1 | 0..1 | Reverse a surface. Rust also reverses throttle; C++ ignores it for throttle. | both |
-| `outN.disarm` | 1500 on 1, 2, 4; 1000 on 3; 0 on 5 to 12 | µs | 0..2200 | Pulse while not armed. 0 means no pulses. | both |
-
-From: [mixer.cpp](../cpp/src/algorithms/mixer.cpp), [mixer.h](../cpp/src/algorithms/mixer.h), [mixer/mod.rs](../rust/autopilot/src/control/mixer/mod.rs), [outputs/mod.rs](../rust/autopilot/src/outputs/mod.rs)
-
-The help text differs. C++ gives every `outN.*` the help "actuator channel". Rust gives each suffix its own help.
-
-## Board and logging
-
-| Name | Default | Unit | Range | What it does | Version |
-|---|---|---|---|---|---|
-| `i2c.hz` | 400000 | Hz | 100000..1000000 | I2C clock. Reboot. C++ passes the value to the bus. Rust only has 100 kHz and 400 kHz: ≥ 400000 gives 400 kHz, anything lower gives 100 kHz. | both |
-| `pwm.rate_hz` | 50 | Hz | 40..400 | Servo frame rate. Reboot. | both |
-| `log.rc_hz` | 10 | Hz | 0..100 | Rate of `rc` log lines. 0 turns them off. Live. | both |
-| `log.ctrl_hz` | 20 | Hz | 0..100 | Rate of `est`, `ctrl` and `pwm` log lines. 0 turns them off. C++: reboot, read once when the control task starts. Rust: live. | both |
-| `log.sd` | 1 | 0/1 | 0..1 | Also write log lines to the SD card. Live. | both |
-
-From: [flight_main.cpp](../cpp/src/app/flight_main.cpp), [settings.rs](../rust/firmware/src/flight/settings.rs), [board.rs](../rust/firmware/src/board.rs)
-
-## IMU, BNO085
-
-| Name | Default | Unit | Range | What it does | Version |
-|---|---|---|---|---|---|
-| `imu.rate_hz` | 100 | Hz | 1..400 | Report rate for the rotation and gyro reports. Restart. | both |
-| `imu.game_rot` | 0 | 0/1 | 0..1 | 1 uses the game rotation vector, which has no magnetometer. Restart. | both |
-| `imu.timeout_ms` | 1000 | ms | 100..10000 | Re-initialise the IMU when no report arrives for this long. Live. | both |
-
-From: [bno085.cpp](../cpp/src/drivers/bno085/bno085.cpp), [bno085/mod.rs](../rust/autopilot/src/drivers/bno085/mod.rs)
-
-## Barometer, MS5611
-
-| Name | Default | Unit | Range | What it does | Version |
-|---|---|---|---|---|---|
-| `baro.osr` | 4096 | samples | 256..4096 | Oversampling ratio. Restart. Only 256, 512, 1024, 2048 and 4096 are valid. For another value, C++ resets the parameter to 4096; Rust uses the 4096 timing but keeps the value. | both |
-| `baro.temp_every` | 5 | samples | 1..100 | Pressure samples per temperature sample. Live. | both |
-
-From: [ms5611.cpp](../cpp/src/drivers/ms5611/ms5611.cpp), [ms5611/mod.rs](../rust/autopilot/src/drivers/ms5611/mod.rs)
-
-## Airspeed, MS4525DO
-
-All are live.
-
-| Name | Default | Unit | Range | What it does | Version |
-|---|---|---|---|---|---|
-| `air.range_psi` | 1.0 | psi | 0.1..15 | Sensor full scale, ± this value | both |
-| `air.type` | 0 | code | 0..1 | 0 = output type A, 10 to 90 %. 1 = type B, 5 to 95 %. | both |
-| `air.period_ms` | 20 | ms | 5..1000 | Read interval | both |
-| `air.zero_pa` | 0 | Pa | -500..500 | Zero offset. 0 means measure it at startup from 50 readings. | both |
-| `air.reverse` | 0 | 0/1 | 0..1 | 1 if the pitot and static tubes are swapped | both |
-| `air.density` | 1.225 | kg/m³ | 0.5..1.5 | Air density for the airspeed formula | both |
-
-From: [ms4525do.cpp](../cpp/src/drivers/ms4525do/ms4525do.cpp), [ms4525do.h](../cpp/src/drivers/ms4525do/ms4525do.h), [ms4525do/mod.rs](../rust/autopilot/src/drivers/ms4525do/mod.rs)
-
-After the startup zero, C++ writes the measured offset into `air.zero_pa`. A later restart then skips zeroing, and `save` stores the offset. Rust keeps the offset inside the driver and leaves the parameter at 0.
-
-## Rangefinder, VL53L1X
-
-All need a restart.
-
-| Name | Default | Unit | Range | What it does | Version |
-|---|---|---|---|---|---|
-| `range.mode` | 2 | code | 0..2 | Distance mode. C++: 0 short, 1 medium, 2 long. Rust: 0 short, 1 and 2 both long. | both |
-| `range.budget_ms` | 50 | ms | 20..500 | Timing budget per measurement | both |
-| `range.period_ms` | 50 | ms | 20..1000 | Measurement period. The sensor runs at `max(period, budget)`. | both |
-
-From: [vl53l1x.cpp](../cpp/src/drivers/vl53l1x/vl53l1x.cpp), [vl53l1x/mod.rs](../rust/autopilot/src/drivers/vl53l1x/mod.rs)
-
-## GPS
-
-Both need a restart.
-
-| Name | Default | Unit | Range | What it does | Version |
-|---|---|---|---|---|---|
-| `gps.baud` | 9600 | baud | 9600..115200 | UART baud to switch the module to | both |
-| `gps.rate_hz` | 5 | Hz | 1..10 | Fixes per second, sent to the module | both |
-
-From: [gps_nmea.cpp](../cpp/src/drivers/gps/gps_nmea.cpp), [gps/mod.rs](../rust/autopilot/src/drivers/gps/mod.rs)
-
-## Radio and telemetry
-
-| Name | Default | Unit | Range | What it does | Version |
-|---|---|---|---|---|---|
-| `radio.baud` | 460800 | baud | 9600..2000000 | Radio UART baud. Restart. | both |
-| `radio.sysid` | 1 | id | 1..254 | Our MAVLink system id. Reboot. | both |
-| `tel.att_hz` | 10 | Hz | 0..50 | `ATTITUDE` message rate. Live. | both |
-| `tel.pos_hz` | 5 | Hz | 0..20 | `GLOBAL_POSITION_INT` message rate. Live. | both |
-| `tel.hud_hz` | 5 | Hz | 0..20 | `VFR_HUD` message rate. Live. | both |
-| `tel.gps_hz` | 2 | Hz | 0..10 | `GPS_RAW_INT` message rate. Live. | both |
-
-From: [mavlink_radio.cpp](../cpp/src/drivers/radio/mavlink_radio.cpp), [telemetry.cpp](../cpp/src/services/telemetry.cpp), [radio/mod.rs](../rust/autopilot/src/drivers/radio/mod.rs), [telemetry/mod.rs](../rust/autopilot/src/services/telemetry/mod.rs)
-
-## Fixed in code, not parameters
-
-| Setting | Value | Where |
-|---|---|---|
-| Arm switch thresholds | low ≤ 1300 µs, high ≥ 1700 µs | event detector |
-| Mode switch threshold | ≥ 1500 µs selects stabilize | event detector |
-| PID integrator and output limits | 0.2 and 1.0 | Stabilize law |
-| `PARAM_VALUE` rate during a list | 10 per s | telemetry |
-| MAVLink component id | 1 | radio driver |
-| Airspeed zero samples | 50 | MS4525DO driver |
-| Rangefinder data timeout | 1000 ms | VL53L1X driver |
-| Rangefinder XSHUT pin | 32 | VL53L1X driver |
-| I2C addresses | 0x4A, 0x77, 0x28, 0x29 | drivers |
-
-From: [event_detector.h](../cpp/src/state_machine/event_detector.h), [events.rs](../rust/autopilot/src/modes/events.rs), [telemetry.h](../cpp/src/services/telemetry.h), [telemetry/mod.rs](../rust/autopilot/src/services/telemetry/mod.rs), [mavlink_radio.h](../cpp/src/drivers/radio/mavlink_radio.h), [ms4525do.h](../cpp/src/drivers/ms4525do/ms4525do.h), [vl53l1x.h](../cpp/src/drivers/vl53l1x/vl53l1x.h)
-
-## How values are set and stored
-
-| Path | What happens |
-|---|---|
-| Console `set <name> <value>` | Checked, stored, and logged as `#param_set` |
-| Console `get <name>`, `params [prefix]` | Print `#param` lines |
-| Console `save` | The SD task writes all values to `PARAMS.TXT` |
-| `PARAMS.TXT` at boot | One `name=value` per line. `#` starts a comment. Bad lines give a `#warn` line. |
-| MAVLink `PARAM_SET` | Same checks. The reply is the value in effect. Not logged as `#param_set`. |
-
-From: [params.cpp](../cpp/src/core/params.cpp), [params/mod.rs](../rust/autopilot/src/core/params/mod.rs), [console.cpp](../cpp/src/services/console.cpp), [console/mod.rs](../rust/autopilot/src/services/console/mod.rs)
-
-Checks on every set: the value must be finite and inside the range, else it is refused. Integer parameters are rounded to the nearest whole number. Names are at most 16 characters. The C++ registry holds at most 192 parameters.
-
-How a live change reaches the code differs. C++ registers a pointer to each config field, so the driver sees the new value at once. Rust keeps one settings store with a generation counter. Each task copies the settings when the counter changes and passes them to its drivers.
+These are fixed in the code: the switch thresholds (1300, 1500 and 1700 µs), the PID limits (0.2 and 1), the I2C
+addresses and the pins ([WIRING.md](WIRING.md)).

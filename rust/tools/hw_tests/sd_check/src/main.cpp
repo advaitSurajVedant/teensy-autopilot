@@ -1,6 +1,7 @@
 // SD card check, standalone (see ../../test_bench/src/sd_check.h for what it does).
 // Commands: Enter = run again, s = SPI-mode probe only.
 #include <Arduino.h>
+#include <SdFat.h>  // PlatformIO only looks for libraries in this file, not in sd_check.h
 #include "../../test_bench/src/sd_check.h"
 
 void setup() {

@@ -4,8 +4,7 @@
 //   sensors: IMU, baro, airspeed, GPS --> state estimate --> controller (manual / stabilize / failsafe)
 //            (C++ drivers)                (AhrsEstimator)
 //
-// The estimator and controllers are the C++ branch's (codex/cpp-hardware-comparison),
-// unchanged. Controller choice: SB (ch6) up = MANUAL, mid/down = STABILIZE; no fresh RC
+// The estimator and controllers are copies of the ones in cpp/src. Controller choice: SB (ch6) up = MANUAL, mid/down = STABILIZE; no fresh RC
 // = FAILSAFE. Nothing here drives a motor or servo: the controller's output is only
 // reported to the PC ("ctrl" stream) so you can see your sticks go through it.
 #pragma once

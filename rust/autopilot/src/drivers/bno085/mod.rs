@@ -90,8 +90,7 @@ impl Bno085 {
         }
     }
 
-    /// Stores the config. `rate_hz` / `game_rot` apply at the next `begin()`
-    /// (or right away if the sensor is running: reports are re-enabled).
+    /// Stores the config. `rate_hz` and `game_rot` reach the sensor at the next `begin()`.
     pub fn configure(&mut self, config: &Bno085Config) {
         self.config = *config;
     }

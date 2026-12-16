@@ -38,9 +38,6 @@ pub struct Target {
     active: bool,
 }
 impl Target {
-    pub fn params_ref(&self) -> &dyn Params {
-        &self.cfg
-    }
     fn self_test(&mut self, now: Instant, log: &mut dyn LogOutput) {
         let Some(sd) = self.sd.as_mut() else { return };
         let (ok, w, r) = sd.self_test(self.cfg.test_kb as u32 * 1024);

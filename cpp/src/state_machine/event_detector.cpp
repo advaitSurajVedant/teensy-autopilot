@@ -29,19 +29,23 @@ int EventDetector::update(const RcSample& rc, uint32_t rc_age_ms, bool sensors_r
     if (c.rc_ok != rc_ok_) {
         rc_ok_ = c.rc_ok;
         emit(c.rc_ok ? Event::RcRestored : Event::RcLost);
-        if (!c.rc_ok) arm_switch_ = -1;  // must see the switch move again after RC returns
+        if (!c.rc_ok) can_arm_ = false;
     }
 
     if (c.rc_ok) {
         const uint16_t arm = channel(rc, config_.arm_ch);
         if (arm <= config_.switch_low_us) {
-            if (arm_switch_ == 1) emit(Event::DisarmRequest);
+            const bool moved = arm_switch_ != 0;
+            if (moved || (disarm_pending_ && c.throttle_low)) {
+                emit(Event::DisarmRequest);
+                disarm_pending_ = !c.throttle_low;
+            }
             arm_switch_ = 0;
+            can_arm_ = true;
         } else if (arm >= config_.switch_high_us) {
-            if (arm_switch_ == 0) emit(Event::ArmRequest);
-            // If the switch is already up when first seen (-1), stay "unknown":
-            // the pilot has to flip it down and up again to arm.
-            if (arm_switch_ != -1) arm_switch_ = 1;
+            if (can_arm_ && arm_switch_ == 0) emit(Event::ArmRequest);
+            arm_switch_ = 1;
+            disarm_pending_ = false;
         }
 
         const uint16_t mode = channel(rc, config_.mode_ch);

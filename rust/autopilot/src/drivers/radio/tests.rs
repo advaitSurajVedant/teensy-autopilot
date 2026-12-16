@@ -3,7 +3,7 @@
 //! Full bring-up with a report: `python tools/bench.py run radio`.
 //!
 //! The golden frames were made by the official MAVLink C library (mavlink/c_library_v2
-//! @ 8d23865, the version the C++ branch uses) with seq = 0, so our encoder and parser
+//! @ 8d23865, the version the C++ version uses) with seq = 0, so our encoder and parser
 //! are checked byte for byte against it.
 use super::mavlink::{self, Parser, MAX_FRAME};
 use super::*;

@@ -2,7 +2,7 @@
 """Run a host simulation (stdin/stdout) behind a pseudo-terminal, so tools/bench.py
 can talk to it like a Teensy. Linux/macOS only.
 
-    python tools/sim_pty.py cargo run -q -p autopilot --example sim_bench_baro
+    python tools/sim_pty.py cargo run -q -p autopilot --example sim_bench_baro --features testkit
     # prints e.g. /dev/pts/5, then in another terminal:
     python tools/bench.py run baro --no-upload --auto --port /dev/pts/5
 """

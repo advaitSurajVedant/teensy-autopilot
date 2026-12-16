@@ -5,7 +5,11 @@ at the loader level so builds are not repeated and retry loops never multiply.
 """
 from pathlib import Path
 import argparse
+import importlib.util
+import os
+import shutil
 import subprocess
+import sys
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -14,9 +18,25 @@ RETRY_DELAY_S = 3
 UPLOAD_TIMEOUT_S = 30
 
 
+def pio_command():
+    """How to run PlatformIO, as a command list, or None if it isn't installed.
+
+    The README installs it into .venv, which isn't on PATH, so the Python running this
+    script is tried first. After that: PATH, then the copy VS Code's extension installs.
+    """
+    if importlib.util.find_spec("platformio"):
+        return [sys.executable, "-m", "platformio"]
+    installed = Path.home() / ".platformio" / "penv" / ("Scripts/pio.exe" if os.name == "nt" else "bin/pio")
+    pio = shutil.which("pio") or (str(installed) if installed.exists() else None)
+    return [pio] if pio else None
+
+
 def upload_firmware(environment):
+    pio = pio_command()
+    if not pio:
+        raise SystemExit("PlatformIO not found. Install it with: pip install platformio")
     print(f"Building and uploading '{environment}' with PlatformIO (up to 3 upload attempts) ...", flush=True)
-    result = subprocess.run(["pio", "run", "-e", environment, "-t", "upload"], cwd=ROOT)
+    result = subprocess.run([*pio, "run", "-e", environment, "-t", "upload"], cwd=ROOT)
     if result.returncode:
         raise SystemExit("Build/upload failed. Uploads retry three times; if the loader kept waiting, press the Teensy's button.")
 

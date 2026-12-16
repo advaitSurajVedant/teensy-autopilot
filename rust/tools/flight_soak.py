@@ -1,4 +1,8 @@
-"""Record a minute of unarmed flight integration; matching firmware must be loaded."""
+"""Run the flight firmware disarmed for a minute and fail on any new sensor error.
+
+    python tools/flight_soak.py        (the flight firmware must already be on the Teensy)
+
+Use it to check a fix for the barometer's missed readings (docs/HANDOFF.md)."""
 import datetime as dt
 import json
 import time
@@ -51,11 +55,11 @@ def main():
     delta = rows[-1]["missed"] - rows[0]["missed"] if len(rows) > 1 else -1
     checks.custom("run", "additional missed control deadlines", delta == 0, delta, "0")
     checks.field("run", "ctrl", "loop_us", "max", 0, 10000)
-    for device in ["imu", "baro", "range", "gps"]:
+    for device in ["imu", "baro", "airspeed", "range", "gps"]:
         checks.health("run", device, max_errors_per_s=0)
     info = {"device": "system", "verdict": "PASS" if checks.passed else "FAIL",
             "checks": [r.__dict__ for r in checks.results], "firmware": session.hello,
-            "limits": "Connected sensors and unarmed outputs only. Radio/airspeed absent; not flight-ready."}
+            "limits": "One minute on the bench, disarmed. Says nothing about accuracy or flight."}
     (out / "report.json").write_text(json.dumps(info, indent=2), encoding="utf-8")
     (out / "report.md").write_text("# Unarmed flight minute: " + info["verdict"] + "\n\n" + info["limits"] + "\n\n" + "\n".join(
         f"- {'PASS' if r.passed else 'FAIL'}: {r.name}: {r.value} (limit {r.limit})" for r in checks.results), encoding="utf-8")

@@ -85,7 +85,7 @@ fn reads_still_air(board: &mut Board) -> TestResult {
             last = s;
         }
     });
-    ensure!(air.zeroed(), "never zeroed: MS4525DO not answering at 0x28 (JST-GH on J5, 3.3 V)?");
+    ensure!(air.zeroed(), "never zeroed: MS4525DO not answering at 0x28 (SDA 18, SCL 19, 3.3 V)?");
     ensure!(samples >= 20, "only {samples} samples after zeroing");
     ensure!(air.health.ok(), "health {}", air.health.state().as_str());
     ensure!(air.zero_offset().abs() < 500.0, "zero offset {} Pa (sensor or range setting wrong?)", air.zero_offset());

@@ -1,5 +1,5 @@
 //! One CSV log line: `<stream>,<t_us>,<field>,...\n` (time in µs since boot).
-//! `tools/bench.py` reads it (and the C++ branch's `t_ms` lines).
+//! `tools/bench.py` reads it (and the C++ version's `t_ms` lines).
 
 use core::fmt::Write;
 

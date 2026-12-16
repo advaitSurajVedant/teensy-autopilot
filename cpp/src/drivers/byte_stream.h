@@ -1,5 +1,5 @@
 // Minimal UART interface used by the GPS and radio drivers.
-// The Teensy implementation wraps HardwareSerial (platform/teensy_uart.h).
+// The Teensy implementation wraps HardwareSerial (platform/teensy_io.h).
 #pragma once
 
 #include <cstddef>

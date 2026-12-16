@@ -14,11 +14,6 @@ pub struct Target {
     cfg: GpsConfig,
     stats: Periodic,
 }
-impl Target {
-    pub fn params_ref(&self) -> &dyn Params {
-        &self.cfg
-    }
-}
 impl BenchTarget for Target {
     const NAME: &'static str = "bench_gps";
     const DEVICE: &'static str = "gps";

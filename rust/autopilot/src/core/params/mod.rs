@@ -1,4 +1,4 @@
-//! Runtime-tunable parameters (same names as the C++ branch).
+//! Runtime-tunable parameters (same names as the C++ version).
 //!
 //! Each module keeps its settings in a plain `Config` struct with a `Default`.
 //! [`impl_params!`] exposes chosen fields under a name, so they can be listed and

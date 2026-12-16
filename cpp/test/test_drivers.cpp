@@ -164,6 +164,13 @@ TEST(ms4525_zeroes_offset_at_startup) {
     }
     CHECK(s.diff_pa > 50);
     CHECK(s.airspeed_mps > 5);
+    CHECK(config.zero_pa == 0.0f);  // so `save` doesn't store today's offset
+    air.begin(501);                 // "restart airspeed" measures the zero again
+    for (uint32_t t = 501; t <= 900; ++t) {
+        air.poll(t);
+        air.take(s);
+    }
+    CHECK_NEAR(s.diff_pa, 0.0, 0.01);
 }
 
 // ---------------------------------------------------------------- NMEA / GPS

@@ -16,7 +16,7 @@ Board runs are saved to bench_results/selftest/<YYYYmmdd-HHMMSS>/:
     report.json   the same, machine readable
     session.log   every line from the board
 
-Needs: Python 3.9+ and Rust (cargo). For --board: pyserial and PlatformIO
+Needs: Python 3.10+ and Rust (cargo). For --board: pyserial and PlatformIO
     pip install pyserial platformio
 """
 from __future__ import annotations
@@ -24,7 +24,9 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -98,15 +100,26 @@ def show_list(flt: str):
 
 
 # ---------------------------------------------------------------- PC
+def find_cargo() -> str:
+    """cargo from PATH, or from where rustup puts it (a terminal opened before the install has an old PATH)."""
+    installed = Path.home() / ".cargo" / "bin" / ("cargo.exe" if os.name == "nt" else "cargo")
+    cargo = shutil.which("cargo") or (str(installed) if installed.exists() else None)
+    if not cargo:
+        raise SystemExit("Rust isn't installed. Get rustup from https://rustup.rs, then run this again.")
+    return cargo
+
+
 def run_pc(flt: str) -> int:
     parts = [p for p in catalog() if p.matches(flt)]
-    if parts and not any(p.logic for p in parts):
+    if not parts:
+        raise SystemExit(f"No part or test matches '{flt}'. See them all with: python tools/test.py list")
+    if not any(p.logic for p in parts):
         print(f"'{flt}' only has board tests: add --board.")
         return 1
-    cmd = ["cargo", "test", "-p", "autopilot"]
+    cmd = [find_cargo(), "test", "-p", "autopilot"]
     if flt not in ("", "all"):
         cmd.append(flt.replace("/", "::"))  # test paths look like drivers::ms5611::tests::host::<name>
-    print(" ".join(cmd))
+    print("cargo " + " ".join(cmd[1:]))
     return subprocess.run(cmd, cwd=ROOT).returncode
 
 

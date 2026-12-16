@@ -1,4 +1,6 @@
-"""Make individual PNG/HTML evidence cards from saved bench/config-sweep reports."""
+"""Make a one-page PNG/HTML summary of each saved bench or sweep report.
+
+    python tools/quick_reports.py bench_results/baro/<run> bench_results/gps/<run>-config ..."""
 import argparse
 import csv
 import html
@@ -21,7 +23,7 @@ DETAILS = {
     "range": ("VL53L1X rangefinder", "I2C 0x29 | SDA 18 | SCL 19 | XSHUT 32",
               "Timing checks do not establish accuracy; budget-dependent distance shifts need a reference target.", "range", "distance_mm", "Distance (mm)"),
     "system": ("Integrated flight firmware", "Disarmed outputs: motor 1000 us | surfaces 1500 us",
-               "Not flight-ready: airspeed/radio absent; satellite fix and navigation accuracy not verified.", "pwm", "ch3", "Throttle pulse (us)"),
+               "Bench only, disarmed. Position and navigation accuracy not checked; not flight-ready.", "pwm", "ch3", "Throttle pulse (us)"),
 }
 
 
@@ -114,7 +116,7 @@ def make_card(source, out):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("sources", nargs="+", type=Path)
-    parser.add_argument("--out", type=Path, default=ROOT / "bench_results/reports/20261130")
+    parser.add_argument("--out", type=Path, default=ROOT / "bench_results" / "reports")
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     devices = [make_card(p.resolve(), args.out.resolve()) for p in args.sources]
