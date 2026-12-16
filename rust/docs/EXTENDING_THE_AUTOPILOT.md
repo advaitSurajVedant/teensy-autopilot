@@ -52,4 +52,4 @@ Make one structural change per commit with passing PC tests and the relevant boa
 5. Add schema and explicit typed sample routing; expose parameters next to their owner.
 6. Run PC tests, build, board logic, then physical tests. Reports must distinguish software simulation, electrical transport, RF round trips and calibrated measurement accuracy.
 
-For the pending devices see [RADIO_AIRSPEED_BRINGUP.md](RADIO_AIRSPEED_BRINGUP.md).
+For the radio and the airspeed sensor see [RADIO_AIRSPEED_BRINGUP.md](RADIO_AIRSPEED_BRINGUP.md).

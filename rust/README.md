@@ -1,10 +1,12 @@
 # Raven autopilot V0: Rust / RTIC
 
-Flight software for the V0 avionics board (Teensy 4.1), in Rust. The C++/FreeRTOS version
-(`../cpp/`) is the primary one for V0; this one has the same layout, parameter
-names, log format and bench tools, so either firmware can be checked with the same reports.
+Flight software for the V0 avionics board (Teensy 4.1), in Rust. This is the version in use. The
+C++/FreeRTOS version ([`../cpp/`](../cpp/)) came first and has the same layout, parameter names, log
+format and bench tools, so either firmware can be checked with the same reports.
 
-## Hardware (from the V0 overview deck)
+## Hardware
+
+Schematic, every connection and the power notes: [../docs/WIRING.md](../docs/WIRING.md).
 
 | Device | Part | Bus | Teensy pins |
 |---|---|---|---|
@@ -18,15 +20,15 @@ names, log format and bench tools, so either firmware can be checked with the sa
 | Actuators | 12 PWM channels | | 2 3 4 5 6 15 22 23 28 29 36 37 |
 | Bench only: "XR1 A" | XR1 Nano flashed RX-as-TX | Serial4, CRSF 400k (C++ test bench keyboard handset) | 16 RX, 17 TX |
 
-Wiring is in exactly one file: `firmware/src/board.rs` (the C++ test bench: `tools/hw_tests/test_bench/src/config/board_pins.h`).
+The pins are set in exactly one file: `firmware/src/board.rs` (the C++ test bench: `tools/hw_tests/test_bench/src/config/board_pins.h`).
 
 ## Setup (once, Windows)
 
 1. Install [Git](https://git-scm.com), [Python 3.12](https://www.python.org) (with tcl/tk, the
-   default) and [rustup](https://rustup.rs). The Rust version and the Teensy target
-   (`thumbv7em-none-eabihf`) come from `rust-toolchain.toml` and install by themselves on the
-   first build.
-2. In the repo folder:
+   default) and [rustup](https://rustup.rs) (accept the Visual Studio build tools if it offers
+   them). The Rust version and the Teensy target (`thumbv7em-none-eabihf`) come from
+   `rust-toolchain.toml` and install by themselves on the first build.
+2. In this folder (`rust/`):
    ```bat
    python -m venv .venv
    .venv\Scripts\pip install platformio pyserial matplotlib
@@ -50,7 +52,7 @@ press the Teensy's button) and reconnects by itself:
 | Button | Firmware | What the dashboard shows |
 |---|---|---|
 | **Upload firmware** | C++ test bench (`tools/hw_tests/test_bench`) | Sensors tab; Radio tab with the keyboard handset (XR1 A -> XR1 B), text up/down, ping, or the Pocket through XR1 B; SD tab: list/read/write files, record, 1 MiB speed test. Needs the Pocket in **Normal** link mode (CRSF). |
-| **Upload Rust flight** | this branch's flight firmware (`pio run -e flight`) | Sensors tab and update rates (with working `restart` links); Radio tab with the Pocket's sticks over MAVLink (ch1-8); SD tab: the logger's file, KB written, write times, stop/start/read-back check. Needs the Pocket in **MAVLink** link mode. Drives all 12 outputs (throttle 1000 us while disarmed): nothing on the servo pins, props off. |
+| **Upload Rust flight** | the flight firmware in this folder (`pio run -e flight`) | Sensors tab and update rates (with working `restart` links); Radio tab with the Pocket's sticks over MAVLink (ch1-8); SD tab: the logger's file, KB written, write times, stop/start/read-back check. Needs the Pocket in **MAVLink** link mode. Drives all 12 outputs (throttle 1000 us while disarmed): nothing on the servo pins, props off. |
 
 Other one-click tools (double-click):
 
@@ -170,14 +172,14 @@ tools/                    test.py (run any part's tests), bench.py + bench_plans
 
 Sensor settings and measured configuration coverage: [docs/SENSOR_CONFIGURATIONS.md](docs/SENSOR_CONFIGURATIONS.md).
 
-More: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Why C++ is the primary branch for V0:
-`docs/RUST_VS_CPP.md` on the `cpp-freertos/v1` branch.
+More: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). How the two versions compare:
+[../cpp/docs/RUST_VS_CPP.md](../cpp/docs/RUST_VS_CPP.md).
 
 ## Status (2026-12-06)
 
-On the bench the Rust flight firmware runs with every peripheral reporting healthy
-(`bench_results/test_bench/20261206-012821`): IMU 100 Hz, barometer ~84 Hz, airspeed 50 Hz,
-lidar 20 Hz, GPS (indoors, no fix yet), MAVLink RC from the RadioMaster Pocket through XR1 B
+On the bench the Rust flight firmware runs with every peripheral reporting healthy: IMU 100 Hz,
+barometer ~84 Hz, airspeed 50 Hz, lidar 20 Hz, GPS 5 Hz (a fix outdoors, none indoors),
+MAVLink RC from the RadioMaster Pocket through XR1 B
 (~190 messages/s), and SD logging over 4-bit SDIO
 (`card_mb=503 type=SDSC v2 bus=sdio4 clock_khz=24750 mounted`, ~16 kB/s of log, slowest
 write ~60 ms).
@@ -186,7 +188,8 @@ simulated controller and card). Flight stays disarmed with the motor output at 1
 surfaces at 1500 us.
 
 This is not flight-ready. The Stabilize controller's gains are placeholders; tune them on
-the bench before flying. Measured results and report locations: `AGENT_LOG.md`.
+the bench before flying. What's left to do: [../docs/HANDOFF.md](../docs/HANDOFF.md). Every test
+run and result by date: [AGENT_LOG.md](AGENT_LOG.md).
 
 Known gaps:
 - SD logging goes through `embedded-sdmmc`, which writes one 512-byte block per command.

@@ -1,5 +1,9 @@
 # C++ / Rust hardware comparison and offline plan
 
+> Working notes from 2026-11-30, kept for the reasoning. Both problems described here (the IMU and the
+> rangefinder failing in Rust) are fixed, and everything has run together since. Current state:
+> [HANDOFF.md](../../docs/HANDOFF.md).
+
 Advait resumed hardware testing on 2026-11-30. Working Rust branch: agent/bringup; C++ reference: codex/cpp-hardware-comparison (1c24a51).
 
 ## Evidence and what it establishes

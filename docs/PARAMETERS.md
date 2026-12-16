@@ -2,7 +2,7 @@
 
 This page answers: which settings the flight firmware has, what each one does, its default and range, and when a change takes effect.
 
-Checked against the code on 2026-12-05.
+Checked against the code on 2026-12-15.
 
 ## Count
 
@@ -160,7 +160,7 @@ All need a restart.
 
 | Name | Default | Unit | Range | What it does | Version |
 |---|---|---|---|---|---|
-| `range.mode` | 2 | code | 0..2 | Distance mode. Help text: "0 short, 1 medium, 2 long". C++ uses all three. Rust uses short for 0 and long for 1 and 2. | both |
+| `range.mode` | 2 | code | 0..2 | Distance mode. C++: 0 short, 1 medium, 2 long. Rust: 0 short, 1 and 2 both long. | both |
 | `range.budget_ms` | 50 | ms | 20..500 | Timing budget per measurement | both |
 | `range.period_ms` | 50 | ms | 20..1000 | Measurement period. The sensor runs at `max(period, budget)`. | both |
 

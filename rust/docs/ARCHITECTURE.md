@@ -1,4 +1,4 @@
-# Architecture (Rust / RTIC branch)
+# Architecture (Rust / RTIC)
 
 Two crates, one rule: **only `firmware` touches hardware.** Everything that decides
 anything is in `autopilot`, a `no_std` library that also runs in `cargo test`.
@@ -140,7 +140,9 @@ proves at compile time that shared data is locked correctly. Task sleeps use Sys
 | `uart.rs` | interrupt-driven RX/TX ring buffers, traffic counters |
 | `usb.rs` | USB CDC serial; opening it at 134 baud reboots into the bootloader (upload without the button) |
 | `servo_pwm/` | 12 servo outputs on any pins: PIT-timed edges from `FrameScheduler` |
-| `sd.rs` | microSD over SPI (bit-banged on the SDIO pins) + FAT via `embedded-sdmmc` |
+| `sd.rs` | the SD logger and PARAMS.TXT, FAT16/FAT32 via `embedded-sdmmc` |
+| `sdio.rs` | the card itself over 4-bit SDIO (uSDHC1). The protocol is in `autopilot/src/drivers/sdio/` |
+| `sd_spi.rs` | the older bit-banged SPI card driver, only with `--features sd-spi` |
 | `clock/` | `now()`: the µs clock |
 
 ## Parts and tests
@@ -152,8 +154,8 @@ tests against the real hardware. One command for all of it: `python tools/test.p
 [--board]`. [TESTING.md](TESTING.md) explains it; [PARTS.md](PARTS.md) lists every part.
 
 The selftest firmware gets more ITCM than the flight firmware (320 KB vs 192 KB, set in
-`firmware/build.rs`) because it carries every test. The flight firmware's code is about
-174 KB of its 192 KB: if it outgrows that, give it more ITCM the same way.
+`firmware/build.rs`) because it carries every test. The flight firmware's code is close to its
+192 KB: if it outgrows that, give it more ITCM the same way.
 
 See [EXTENDING_THE_AUTOPILOT.md](EXTENDING_THE_AUTOPILOT.md) for the file-level change map and proposed incremental restructuring.
 

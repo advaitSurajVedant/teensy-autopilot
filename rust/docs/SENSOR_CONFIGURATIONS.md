@@ -1,24 +1,10 @@
 # Sensor configuration and verification
 
-**Update:** Rust now passes IMU and range configuration sweeps after the C++ comparison fixes and physical I2C bus recovery. Prior failures below are historical. See [comparison and next tests](CPP_RUST_COMPARISON.md).
+Every sensor setting, what it accepts, and what has been measured on the hardware. The values below are what
+the firmware allows; the [last section](#measured-on-the-hardware) says which ones have been tested.
 
-This is the firmware's configuration contract, not a claim that every value has
-passed on hardware. Per-run `report.json`, `report.md`, CSVs and `session.log` in
-`bench_results/<device>/` record what was actually measured. Individual visual
-cards are generated in `bench_results/reports/20261130/`.
-
-## Wiring on this breadboard
-
-| Device | Power | Signal wiring |
-|---|---|---|
-| MS5611 | 3.3 V, common GND | SDA 18, SCL 19, address 0x77 |
-| BNO085 | 3.3 V, common GND | SDA 18 / blue QT wire, SCL 19 / yellow, address 0x4A |
-| VL53L1X | VIN 3.3 V, common GND | SDA 18, SCL 19, XSHUT 32 (not GPIO1), address 0x29 |
-| PA1010D GPS | VIN 3.3 V, common GND | Module TX -> Teensy 7 (RX2), module RX -> Teensy 8 (TX2) |
-
-The I2C devices share SDA/SCL. Their different addresses prevent an address clash.
-The future radio is reserved for Serial1, pins 0 RX / 1 TX. Airspeed and radio are
-absent; their failures are expected, not waived in test reports.
+The wiring is in [../../docs/WIRING.md](../../docs/WIRING.md). The four I2C sensors share SDA and SCL, and their
+addresses are all different (0x28, 0x29, 0x4A, 0x77), so they don't clash.
 
 ## MS5611 barometer
 
@@ -69,11 +55,10 @@ Requested rates are not verified sustainable bus rates. The sweep requests 50,
 100 and 200 Hz and both rotation modes. It checks unit quaternions, actual rate,
 gaps and health. Physical rotation and axis alignment require an operator.
 
-The earlier Rust firmware had I2C arbitration failures despite answering at 0x4A.
-Matching Wire timing/pad settings restored streaming; the current sweep verifies
-50/100/200 Hz and both rotation modes.
-[Adafruit lists BNO085 I2C timing problems on i.MX RT10xx](https://learn.adafruit.com/i2c-addresses/troublesome-chips).
-Do not interpret a successful `set` reply as working sensor configuration.
+This sensor is picky about I2C timing on the Teensy's chip
+([Adafruit's list](https://learn.adafruit.com/i2c-addresses/troublesome-chips)), so the firmware uses the same
+timing and pad settings as Arduino's `Wire`. A successful `set` reply only means the value was stored; check the
+measured rate too.
 
 ## VL53L1X rangefinder
 
@@ -94,7 +79,7 @@ then at most 500 ms for calibration. A failure returns to reset and retries.
 
 The sweep requests short/long modes and 20/50/100/200 ms budgets. A flat target
 and a responsive sensor are required to verify distances and valid-range fraction.
-The current Rust configuration sweep verifies all listed tested modes and 20/50/100/200 ms budgets. It does not establish calibrated distance accuracy.
+It doesn't check distance accuracy.
 
 ## Reproduce the reports
 
@@ -114,37 +99,28 @@ from their actual report folders with `tools/quick_reports.py <gps-folder>
 <baro-folder> <imu-folder> <range-folder> <system-folder>`. Reports include failures
 and limitations; no data are substituted when a device fails.
 
-## Historical Rust measured coverage on 2026-11-30 (before offline fixes)
+## Measured on the hardware
 
-| Device | Result | Measured configuration coverage | Evidence folder under bench_results/ |
-|---|---|---|---|
-| GPS | PASS 70/70 | 1/2/5/10 Hz; 9600/19200/38400/57600/115200 baud; defaults restored | gps/20261130-113456-config |
-| Barometer | PASS 64/64 | OSR 4096/2048/1024/512/256: ~69/104/139/208/208 Hz; temperature cadence 1/10/100: ~42/76/83 Hz | baro/20261130-113750-config |
-| IMU | FAIL | 50/100/200 Hz and both rotation modes; no sustained stream (only four samples in one phase) | imu/20261130-114332-config |
-| Rangefinder | FAIL | Short/long modes and 20/50/100/200 ms budgets; zero samples | range/20261130-114032-config |
-| Integrated flight | FAIL overall | GPS 5 Hz and baro ~90 Hz healthy; IMU/range unresolved, airspeed/radio absent; throttle 1000 us | system/20261130-113133 |
+| Device | Result | What was covered |
+|---|---|---|
+| GPS | bench 11/11, sweep 70/70 | 1, 2, 5 and 10 Hz; 9600, 19200, 38400, 57600 and 115200 baud; no checksum errors |
+| Barometer | bench 17/17, sweep 64/64 | all five OSRs (about 69, 104, 139, 208 and 208 Hz from 4096 down to 256); temperature every 1, 5, 10 and 100 readings |
+| IMU | bench 13/13, sweep 30/30 | 50, 100 and 200 Hz (measured 49.9, 99.9 and 199.7); both rotation modes |
+| Rangefinder | sweep 42/42 | short mode at 20 and 50 ms, long mode at 50, 100 and 200 ms |
+| Airspeed | bench 9/9 with the C++ driver | 50 and 20 Hz in still air |
+| Everything together, Rust flight firmware | every device healthy on 2026-12-06 | the default settings |
 
-The barometer rate is scheduler-dependent (its isolated bench polls less often than
-flight). These rates characterize this firmware/setup, not the sensor's maximum
-specification. Changing OSR produced pressure offsets as well as noise differences;
-no reference instrument was used to establish absolute pressure accuracy.
+The sweeps ran on 2026-11-30 and the airspeed bench on 2026-12-01. The barometer's rate depends on how often the
+firmware polls it, so it's faster in the flight firmware (about 84 Hz) than in its own bench.
 
-Range reset diagnosis: Teensy pin 32 tracks requested low/high. Initial no-ACK
-results were superseded by successful Rust tests. Warm uploads could leave a slave
-holding SDA low; bounded physical SCL pulses and STOP now clear that state.
+Not checked yet:
 
-Core checks: 117 PC tests; 90 on-board logic cases at the earlier checkpoint, all clock checks and actual
-pin-2 PWM pad timing pass. PWM readback explicitly enables the pad input; it no
-longer relies solely on the GPIO output latch. This is not an external oscilloscope
-measurement and does not verify all twelve outputs or attached actuators.
+- **Rangefinder distances** against a known target. They moved between about 5 and 120 mm with the timing budget
+  while nothing was moving.
+- **Airspeed** with real airflow, and the **absolute pressure** of the barometer.
+- **IMU axes** by turning the board.
+- **PWM** with a scope. The Teensy measured its own pulses on pin 2 only.
 
-## Resumed Rust hardware checks
-
-- IMU: bench 13/13; sweep 30/30 at 50/100/200 Hz, both rotation modes, restored defaults. Evidence: imu/20261130-124935 and 125003-config.
-- Range: sweep 42/42 at short 20/50 ms and long 50/100/200 ms (mode 1 aliases long), restored defaults. Evidence: range/20261130-125415-config. **This is transport/rate/configuration coverage only.** Distances varied approximately 5..120 mm with timing budget; reference-target accuracy remains unresolved. The fixed-30-cm standard test was not completed.
-- Barometer: bench 17/17 and sweep 64/64, all OSRs and temperature cadences restored. Evidence: baro/20261130-125609 and 125636-config.
-
-All results are from raw serial captures. Bus recovery handles a slave left in a transfer by a warm firmware upload; host software retries every upload up to three attempts.
-
-- GPS repeated bench PASS 11/11 (`gps/20261130-125836`), sweep PASS 70/70 (`gps/20261130-125912-config`). Default phase received 6300 bytes / 140 valid NMEA sentences, zero checksum errors, measured 5.001 Hz. All configured baud/rate checks passed and 9600 baud / 5 Hz were restored. No position fix and zero satellites indoors: transport and configuration are verified, satellite acquisition and position accuracy remain unverified. Visual: `bench_results/reports/20261130-resumed/gps.html`.
-- Integrated testing exposed intermittent barometer NACKs despite its isolated bench passing. A strict zero-error minute is now available as `tools/flight_soak.py` (requires flight firmware already loaded). Conversion timing now starts after command transmission; ADC/PROM selection uses separate STOP-delimited writes and reads, matching the [TE reference driver](https://github.com/TEConnectivity/MS5611_Generic_C_Driver/blob/master/ms5611.c). See the log for hardware outcome; do not infer clean shared-bus operation from the isolated sweep.
+With everything on the bus, the barometer misses about 7 readings a minute. `tools/flight_soak.py` runs the flight
+firmware for a minute and fails on any new error, so use it to check a fix. Raw reports stay in `bench_results/`
+on the PC that ran them; the folder names are in [AGENT_LOG.md](../AGENT_LOG.md).

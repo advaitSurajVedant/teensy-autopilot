@@ -2,7 +2,7 @@
 
 This page answers: which lines the flight firmware writes to USB and to the SD card, what each field means, and how the C++ and Rust logs differ.
 
-Checked against the code on 2026-12-05.
+Checked against the code on 2026-12-15.
 
 ## Line shape
 
@@ -97,6 +97,8 @@ From: [console.cpp](../cpp/src/services/console.cpp), [flight_main.cpp](../cpp/s
 | `#i2c_scan,<t>,0xNN,...` or `none` | `i2c scan` command | no | yes |
 | `#dropped,<t>,<usb>,<sd>` | lines dropped because a buffer was full | every 1 s while either count is above 0 | when a count changes, checked every 1 s |
 | `#sd_file,<t>,<name>` | the SD log file was opened at boot | yes | yes |
+| `#sd_diag,<card, bus and clock, or why it failed>` | boot and the `sd status` command | no | yes |
+| `#sd_result,<t>,<command>,<0 or 1>,...` | reply to `sd start`, `stop`, `verify` or `status` | no | yes |
 | `#params_loaded,<t>,<applied>` | after reading `PARAMS.TXT` at boot | adds a `rejected` count | applied count only |
 | `#params_saved,<t>,<0 or 1>` | after `save` | yes | yes |
 | `#warn,PARAMS.TXT <reason>: <line>` | a bad line in `PARAMS.TXT` | yes | yes |
@@ -128,7 +130,7 @@ From: [flight_main.cpp](../cpp/src/app/flight_main.cpp), [logging.rs](../rust/fi
 | Step | C++ | Rust |
 |---|---|---|
 | 1 | `setup()` writes `#hello` | init reads `PARAMS.TXT` and keeps the warnings |
-| 2 | reads `PARAMS.TXT`; bad lines give `#warn` | the sd task writes the warnings, `#params_loaded`, then `#sd_file` if the card opened |
+| 2 | reads `PARAMS.TXT`; bad lines give `#warn` | the sd task writes the warnings, `#params_loaded`, `#sd_diag`, then `#sd_file` if the card opened |
 | 3 | `#params_loaded` | the console task waits 1 s, then writes `#hello` and the `#schema` lines |
 | 4 | `#schema` lines, then the tasks start | |
 | 5 | the sd task writes `#sd_file` if the card opened | |
@@ -137,6 +139,6 @@ From: [flight_main.cpp](../cpp/src/app/flight_main.cpp), [flight.rs](../rust/fir
 
 ## SD files
 
-Each boot opens a new file, `LOG0000.CSV` and upward. With default settings the file holds the same lines as USB. If the card fails, the sd task tries again every 5 s. C++ flushes the file every 1000 ms. Rust flushes every 1 s.
+Each boot opens a new file, `LOG0000.CSV` and upward. In Rust, `sd start` after `sd stop` opens a new one too. With default settings the file holds the same lines as USB. Rust also starts every file with `#hello,sdlog,rust` and the `#schema` lines, so a file can be read on its own. If the card fails, the sd task tries again every 5 s. C++ flushes the file every 1000 ms. Rust flushes every 1 s.
 
 From: [sd_logger.cpp](../cpp/src/services/sd_logger.cpp), [platform sd.rs](../rust/firmware/src/platform/sd.rs), [sd.rs task](../rust/firmware/src/flight/tasks/sd.rs)

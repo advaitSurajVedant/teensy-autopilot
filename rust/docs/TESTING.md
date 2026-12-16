@@ -195,26 +195,26 @@ The selftest firmware's console can also be used by hand (any serial monitor, 11
   ```
 - `tools/sim_pty.py` + `examples/sim_bench_baro.rs` do the same for the bench tool.
 
-## Hardware bring-up findings (2026-11-30)
+## Hardware bring-up findings
 
-- RTIC already owns peripheral instances: pass `cx.device` into board setup.
-  Taking BSP instances a second time panics before USB starts.
-- USB enumeration alone is not a successful boot check. The imxrt-usbd bulk
-  endpoints need `bus.configure()` when the device enters Configured; verify a
-  serial `hello` response after upload. Windows may briefly advertise a stale COM port.
-- BSP PERCLK is 1 MHz, not 24 MHz. Clock tests compare GPT against DWT. PWM edges
-  use absolute deadlines so interrupt/reload overhead does not accumulate.
-- I2C scans use address-only writes. Byte reads can consume sensor packets.
-  Recovery resets LPI2C while preserving its timings and waits for bus idle.
-- BNO085's 276-byte startup advertisement must be drained, even though it exceeds
-  the report buffer. Reads use 28 payload bytes plus the repeated SHTP header.
-  This fixes packet handling, but arbitration errors persist on the actual board.
-  [Adafruit documents BNO085 / i.MX RT10xx I2C timing limitations](https://learn.adafruit.com/i2c-addresses/troublesome-chips).
-- VL53L1X calibration polls with a 500 ms deadline instead of calling ULD's
-  unbounded data-ready loop. The hardware still needs to acknowledge at 0x29.
-- SD acquisition has a two-second deadline. The console runs above the SD task
-  so an absent card cannot stall diagnostics for tens of seconds.
-- `--auto` records the initial still/system phases. Physical target placement and
-  rotation phases still require an operator; skipped phases are not verification.
-- GPS uses Serial2: module TX -> Teensy 7, module RX -> Teensy 8, common ground.
-  Pins 0/1 now belong to the future radio and are not the GPS input.
+Bugs that only showed up on the real board, between 2026-11-29 and 2026-12-06. If something similar comes
+back, start here.
+
+| What happened | Why | What fixed it |
+|---|---|---|
+| The board panicked before USB started | RTIC already owns the peripherals, and the board setup took them a second time | pass `cx.device` into the board setup |
+| The PC saw the USB device but no data went through | the USB endpoints need `bus.configure()` once the device is configured | done in `platform/usb.rs`. After an upload, check for the `#hello` line, not just the COM port |
+| Time ran 24 times too slow | the BSP sets PERCLK to 1 MHz, not 24 MHz | the clock divider comes from `PERCLK_FREQUENCY`. The clock tests compare it with the CPU's cycle counter |
+| Servo pulses were 17 µs too long | each edge was timed from the last one, so interrupt time added up | edges use absolute deadlines |
+| Scanning the bus upset the sensors | the scan read a byte, which uses up a sensor's packet | the scan only sends the address |
+| The IMU sent a few samples, then bus errors | the BNO085 is [known to be picky](https://learn.adafruit.com/i2c-addresses/troublesome-chips) about I2C timing on this chip | the same clock, timing, filters and pull-ups as Arduino's `Wire`. These went in together, so it isn't known which one mattered most |
+| The IMU lost its place at boot | its first packet is 276 bytes, longer than the buffer | packets are read in 28-byte pieces, and long ones are read to the end |
+| The whole I2C bus was stuck after an upload | the upload reset the Teensy in the middle of a transfer, and a sensor kept holding SDA low | at startup the firmware clocks SCL up to nine times and sends a STOP |
+| The rangefinder never answered, or hung | it was probed too soon after reset, its library misread the boot status, and calibration waited forever | wait 5 ms, check only bit 0 of the status, give calibration 500 ms |
+| The GPS went silent after a baud change and restart | the driver assumed 9600 baud, but the module keeps its speed | a restart keeps the current baud |
+| The UART overrun count grew with every byte | `imxrt-hal` 0.6.1 mixes FIFO bits into the status | the driver reads the status register directly |
+| The SD card never started in SPI mode | chip select went high between the bytes of one command | fixed, then replaced by SDIO. After any SPI-mode firmware, unplug the Teensy once or SDIO won't see the card |
+| A missing SD card froze the console for tens of seconds | both tasks had the same priority | the card gets two seconds to start, and the console runs above the SD task |
+
+`--auto` bench runs skip the steps that need a person (placing a target, turning the board), so a skipped step
+isn't a pass.

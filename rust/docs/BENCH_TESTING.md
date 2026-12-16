@@ -12,7 +12,7 @@ configuration changes. Later, `system` runs everything together.
 
 ```sh
 pip install pyserial matplotlib platformio
-# plus rustup (https://rustup.rs) on this branch
+# plus rustup (https://rustup.rs)
 python tools/bench.py list          # every test and its wiring
 ```
 
@@ -144,5 +144,5 @@ flight:     save  state  arm/disarm (only with sys.console_arm 1)
 
 See [SENSOR_CONFIGURATIONS.md](SENSOR_CONFIGURATIONS.md) for supported values, defaults,
 actual tested configurations, wiring, and commands to reproduce per-device PNG/HTML reports.
-The report index is `bench_results/reports/20261130/index.html`; raw evidence remains
-next to each bench run. Failed hardware remains marked FAIL.
+Reports stay in `bench_results/` on the PC that ran them, because git ignores that folder. To keep
+one in the repository, add it by hand: `git add -f bench_results/baro/<run>`.

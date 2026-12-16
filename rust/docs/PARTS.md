@@ -33,13 +33,14 @@ In the order data flows through `Autopilot::step()`:
 
 | part | device | logic | board | bench plan |
 |---|---|---:|---:|---|
-| `drivers/i2c` | the I2C bus manager (schedules devices, counts errors) | 3 | 1 | |
-| `drivers/ms5611` | MS5611 barometer, I2C 0x77 | 4 | 1 | `baro` |
-| `drivers/bno085` | BNO085 IMU (SHTP), I2C 0x4A | 3 | 1 | `imu` |
-| `drivers/ms4525do` | MS4525DO airspeed, I2C 0x28 | 3 | 1 | `airspeed` |
-| `drivers/vl53l1x` | VL53L1X rangefinder, I2C 0x29 + XSHUT | 3 | 1 | `range` |
-| `drivers/gps` | PA1010D GPS, NMEA on Serial2 | 4 | 1 | `gps` |
-| `drivers/radio` | ELRS receiver, MAVLink on Serial1 | 5 | 1 | `radio` |
+| `drivers/i2c` | the I2C bus manager (schedules devices, counts errors) | 5 | 1 | |
+| `drivers/ms5611` | MS5611 barometer, I2C 0x77 | 6 | 1 | `baro` |
+| `drivers/bno085` | BNO085 IMU (SHTP), I2C 0x4A | 8 | 1 | `imu` |
+| `drivers/ms4525do` | MS4525DO airspeed, I2C 0x28 | 6 | 1 | `airspeed` |
+| `drivers/vl53l1x` | VL53L1X rangefinder, I2C 0x29 + XSHUT | 6 | 1 | `range` |
+| `drivers/gps` | PA1010D GPS, NMEA on Serial2 | 5 | 1 | `gps` |
+| `drivers/radio` | ELRS receiver, MAVLink on Serial1 | 12 | 1 | `radio` |
+| `drivers/sdio` | SD card over 4-bit SDIO: start-up, block reads and writes | 10 | | `sd` |
 | `drivers/servo` | servo pulse timing (which pin changes when) | 2 | | `pwm` |
 | `drivers/device` | what every driver shares: sample slot, port stats | 3 | | |
 
@@ -48,13 +49,13 @@ In the order data flows through `Autopilot::step()`:
 | part | what it does | logic |
 |---|---|---:|
 | `services/console` | USB text commands (`set`, `params`, `save`, ...) | 3 |
-| `services/telemetry` | MAVLink to the ground station: heartbeat, params, arm commands | 3 |
+| `services/telemetry` | MAVLink to the ground station: heartbeat, params, arm commands | 4 |
 | `services/health_report` | once-a-second `health` lines | 2 |
 | `core/time` | `Instant` / `Duration` in µs, `Periodic` timers | 2 |
 | `core/health` | one device's health (starting, ok, stale, fault) | 2 |
 | `core/params` | named, range-checked parameters | 2 |
 | `core/log_line` | CSV log lines | 2 |
-| `testkit` | the test helpers and the on-board runner themselves | 4 |
+| `testkit` | the test helpers and the on-board runner themselves | 5 |
 | `messages` | plain data passed between parts (no logic, no tests) | |
 
 ## Teensy-only hardware glue (`firmware/src/platform/`)
@@ -63,8 +64,10 @@ In the order data flows through `Autopilot::step()`:
 |---|---|---:|
 | `platform/clock` | the µs clock (GPT2), checked against the CPU's cycle counter | 3 |
 | `platform/servo_pwm` | 12 software PWM outputs (PIT interrupt); measures real pulses on pin 2 | 1 |
-| `i2c.rs`, `uart.rs`, `usb.rs` | buses: tested through the drivers' board tests | |
-| `sd.rs` | SD card: `python tools/bench.py run sd` | |
+| `platform/i2c` | the sensor bus (LPI2C1). Its test reads the active timing back | 1 |
+| `uart.rs`, `usb.rs` | serial ports and USB: tested through the drivers' board tests | |
+| `sd.rs`, `sdio.rs` | the SD logger and the card's SDIO hardware: `python tools/bench.py run sd` | |
+| `sd_spi.rs` | the older SPI card driver: `python tools/bench.py run sd_spi` | |
 
 ## Recipes
 
