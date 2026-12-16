@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Record the Teensy's USB serial output to a file (and the screen) for a while.
 
-    python tools/serial_session.py --seconds 30 --out bench_results/setup/x.log
+    python tools/serial_session.py --seconds 30 --out x.log
     python tools/serial_session.py --until "#sdcheck,result" --seconds 60 --out x.log
     python tools/serial_session.py --send "hello" --send "@2 sdtest" --seconds 20 --out x.log
 

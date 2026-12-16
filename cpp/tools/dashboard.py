@@ -17,9 +17,7 @@ Needs: Python 3 with tkinter and pyserial (the project's .venv has both).
 from __future__ import annotations
 
 import argparse
-import os
 import queue
-import shutil
 import subprocess
 import sys
 import threading
@@ -33,6 +31,7 @@ import serial
 from serial.tools import list_ports
 
 from dashboard_model import Model
+from firmware_upload import pio_command
 
 ROOT = Path(__file__).resolve().parents[1]
 TEENSY_VID = 0x16C0
@@ -44,14 +43,6 @@ UNITS = {
     "lq": "%", "telemetry_lq": "%", "rc_age_ms": "ms",
 }
 STALE_S = 3.0
-
-
-def find_pio() -> str | None:
-    exe = shutil.which("pio")
-    if exe:
-        return exe
-    fallback = Path.home() / ".platformio" / "penv" / ("Scripts/pio.exe" if os.name == "nt" else "bin/pio")
-    return str(fallback) if fallback.exists() else None
 
 
 def teensy_ports() -> list[str]:
@@ -272,7 +263,7 @@ class Dashboard:
     def upload(self):
         if self.uploading:
             return
-        pio = find_pio()
+        pio = pio_command()
         if not pio:
             messagebox.showerror("PlatformIO not found", "Install PlatformIO (pip install platformio) or add pio to PATH.")
             return
@@ -282,9 +273,9 @@ class Dashboard:
         self.status.set("Building and uploading the dashboard firmware (retries automatically) ...")
         threading.Thread(target=self.upload_worker, args=(pio,), daemon=True).start()
 
-    def upload_worker(self, pio: str):
-        cmd = [pio, "run", "-e", "dashboard", "-t", "upload"]
-        self.events.put(("log", "> " + " ".join(cmd)))
+    def upload_worker(self, pio: list[str]):
+        cmd = [*pio, "run", "-e", "dashboard", "-t", "upload"]
+        self.events.put(("log", "> pio " + " ".join(cmd[len(pio):])))
         try:
             proc = subprocess.Popen(cmd, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                     text=True, errors="replace",

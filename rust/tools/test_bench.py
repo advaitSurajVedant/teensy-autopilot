@@ -2,8 +2,10 @@
 
     double-click tools/test_bench.bat      (or: .venv\\Scripts\\python tools\\test_bench.py)
 
-First time: click "Upload firmware" (builds tools/hw_tests/test_bench and uploads it with
-3 retries). It connects by itself after that.
+It connects by itself when the Teensy runs one of these, and uploads them (with 3 tries):
+  "Upload Rust flight"   the flight firmware in this folder
+  "Upload firmware"      the C++ test bench (tools/hw_tests/test_bench), for flying from the
+                         keyboard, messages over the radio and browsing the SD card
 
 Top bar: one dot per module (IMU, Baro, Airspeed, Lidar, GPS, Radio, SD card):
 green = working, yellow = starting / partly working, red = fault, grey = no data yet.
@@ -28,7 +30,8 @@ Keys (Mode 2, like the Pocket; paused while you type in a text box):
     [ ]       S1 pot down / up                 Esc      throttle zero, all switches off
 Keys go by physical position (scan code), so they work on Dvorak too.
 
-Nothing in the test bench firmware drives a motor or servo.
+The test bench firmware drives no servo outputs. The Rust flight firmware does, right after
+boot: leave the servo pins empty, the outputs haven't been tested with a servo or an ESC.
 Logs: bench_results/test_bench/<date-time>/ (serial.log, ui.log, packets.csv, upload.log).
 """
 from __future__ import annotations
@@ -37,7 +40,6 @@ import argparse
 import math
 import os
 import queue
-import shutil
 import subprocess
 import sys
 import threading
@@ -53,6 +55,7 @@ import serial
 from serial.tools import list_ports
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from firmware_upload import pio_command  # noqa: E402
 from radio_lab_model import (CHANNEL_NAMES, CHANNELS, US_MAX, US_MIN, Handset, LabState,  # noqa: E402
                              SensorModel, us_to_stick, us_to_throttle)
 
@@ -110,14 +113,6 @@ def physical_key(event) -> str:
         except Exception:
             pass
     return DVORAK_ALIASES.get(keysym, keysym)
-
-
-def find_pio() -> str | None:
-    exe = shutil.which("pio")
-    if exe:
-        return exe
-    fallback = Path.home() / ".platformio" / "penv" / ("Scripts/pio.exe" if os.name == "nt" else "bin/pio")
-    return str(fallback) if fallback.exists() else None
 
 
 def teensy_ports() -> list[str]:
@@ -867,7 +862,7 @@ class TestBench:
         if link is None:
             self.notify("Connect: can't open " + "; ".join(errors) +
                         ". Another program has the port: close the dashboard, Arduino serial monitor, "
-                        "bench.py or Codex/Gemini runs.", "error", repeat=from_button)
+                        "or bench.py.", "error", repeat=from_button)
             return
         self.port_box["values"] = found
         self.link = link
@@ -1041,7 +1036,9 @@ class TestBench:
             self.notify("Ping sent up; waiting for the pong to come back down...")
 
     def console_cmd(self, text: str):
-        if not self.need_connection(f"'{text}'"):
+        """Any firmware with a console takes these: the test bench, the Rust flight firmware, a bench_* one."""
+        if not self.answering():
+            self.need_connection(f"'{text}'")  # says why not
             return
         self.send(text)
         self.console_line(f"> {text}", force=True)
@@ -1115,9 +1112,10 @@ class TestBench:
         if self.uploading:
             self.notify("Upload already running, please wait for it to finish.", "warn")
             return
-        pio = find_pio()
+        pio = pio_command()
         if not pio:
-            self.notify("Upload: PlatformIO (pio) not found. Install it (pip install platformio).", "error")
+            self.notify("Upload: PlatformIO not found. Install it: .venv\\Scripts\\pip install platformio "
+                        "(see rust/README.md, Setup).", "error")
             return
         if self.sd_recording:
             self.sd_send("sd rec stop")
@@ -1127,24 +1125,25 @@ class TestBench:
         self.upload_errors = []
         if kind == "rust":
             self.notify("Building + uploading the Rust flight firmware (cargo build, 1-3 min the first time)... "
-                        "the board disconnects during this. Nothing should be on the servo pins: the Rust "
-                        "firmware drives all 12 outputs (throttle held at 1000 us while disarmed).", "info")
+                        "the board disconnects during this. It sends pulses on servo outputs 1 to 4 right after boot "
+                        "(throttle at 1000 us). The outputs haven't been tested with a servo or an ESC: leave the "
+                        "servo pins empty.", "info")
         else:
             self.notify("Building + uploading the test bench firmware (about 40 s, first time longer)... "
                         "the board disconnects during this.", "info")
         threading.Thread(target=self.upload_worker, args=(pio, kind), daemon=True).start()
 
-    def upload_worker(self, pio: str, kind: str = "cpp"):
+    def upload_worker(self, pio: list[str], kind: str = "cpp"):
         code = -1
         try:
             if kind == "rust":
-                cmd, cwd = [pio, "run", "-e", "flight", "-t", "upload"], ROOT
+                cmd, cwd = [*pio, "run", "-e", "flight", "-t", "upload"], ROOT
             else:
-                cmd, cwd = [pio, "run", "-t", "upload"], SKETCH
+                cmd, cwd = [*pio, "run", "-t", "upload"], SKETCH
             env = dict(os.environ)
             cargo_bin = Path.home() / ".cargo" / "bin"  # the Rust build runs cargo from PlatformIO
             env["PATH"] = str(cargo_bin) + os.pathsep + env.get("PATH", "")
-            self.lines.put(f"#upload,> {' '.join(cmd[1:])}  (in {cwd})")
+            self.lines.put(f"#upload,> pio {' '.join(cmd[len(pio):])}  (in {cwd})")
             proc = subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE, env=env,
                                     stderr=subprocess.STDOUT, text=True, errors="replace")
             self.log_dir.mkdir(parents=True, exist_ok=True)
