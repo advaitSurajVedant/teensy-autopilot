@@ -2,7 +2,7 @@ name: ci
 on: [push, pull_request]
 
 jobs:
-  # The quick start in README.md, on clean PCs. "Upload Rust flight" runs the same build.
+  # The quick start in README.md, on clean PCs.
   quick-start-windows:
     runs-on: windows-latest
     defaults: { run: { shell: cmd, working-directory: rust } }
@@ -16,6 +16,11 @@ jobs:
       - run: .venv\Scripts\python -m platformio run -e flight
       - run: ..\.venv\Scripts\python -m unittest -v test_dashboard test_firmware_upload test_bench_plans
         working-directory: rust/tools
+      # What "Upload Rust flight" runs. There is no Teensy here, so getting to the last try is a pass.
+      - shell: bash
+        run: |
+          .venv/Scripts/python -m platformio run -e flight -t upload | tee upload.log || true
+          grep "Teensy upload attempt 3/3" upload.log
 
   quick-start-unix:
     strategy:
@@ -36,6 +41,9 @@ jobs:
         run: sudo apt-get update -q && sudo apt-get install -y -q xvfb
       - run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} ../.venv/bin/python -m unittest -v test_dashboard test_firmware_upload test_bench_plans
         working-directory: rust/tools
+      - run: |
+          .venv/bin/python -m platformio run -e flight -t upload | tee upload.log || true
+          grep "Teensy upload attempt 3/3" upload.log
 
   docs:
     runs-on: ubuntu-latest
