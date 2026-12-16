@@ -15,9 +15,9 @@ Every setting of the flight firmware. Both versions have the same 123, with the 
 - `get <name>` shows one parameter, `params baro.` shows every one that starts with `baro.`.
 - A value outside the range is refused.
 
-**Applies** in the tables below is when a change takes effect:
+The last column of the tables below is when a change takes effect:
 
-| | |
+| Applies | When |
 |---|---|
 | now | on the next cycle |
 | restart | after `restart <device>` on the console (`imu`, `baro`, `airspeed`, `range`, `gps`, `radio` or `all`) |

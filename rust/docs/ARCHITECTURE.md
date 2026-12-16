@@ -3,10 +3,12 @@
 There are two crates. `autopilot` makes every decision and has no hardware in it, so it runs on a PC. `firmware` is
 everything that touches the Teensy.
 
-```
-firmware/   bin/flight.rs (tasks and shared data) -> flight/tasks/*.rs (one loop each) -> platform/ (hardware)
-                | calls
-autopilot/  app/ (one control cycle) -> estimation/ modes/ control/ outputs/       drivers/ services/ core/
+```mermaid
+flowchart LR
+  F["firmware: bin/flight.rs<br/>tasks and shared data"] --> T["firmware: flight/tasks/<br/>one loop each"]
+  T --> A["autopilot: app/<br/>one control cycle"] --> S["autopilot: estimation/,<br/>modes/, control/, outputs/"]
+  T --> D["autopilot: drivers/, services/"]
+  T --> P["firmware: platform/<br/>the hardware"]
 ```
 
 ## Tasks
@@ -35,7 +37,7 @@ and let go. Never read or write a device inside one.
 `flight/tasks/control.rs`, 100 times a second:
 
 ```rust
-let input = io::read_inputs(...);                          // copy the latest samples, sticks and arm requests
+let input = io::read_inputs(...);                           // samples, sticks, arm requests
 let out = autopilot.step(&settings.autopilot, &input, now); // decide
 servo_pwm::write_all(&out.pulses);
 io::publish(&out, ...);                                     // for telemetry and the log

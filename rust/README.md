@@ -5,8 +5,11 @@ The version in use. It runs on [RTIC](https://rtic.rs) on a Teensy 4.1. The hard
 
 ## Setup
 
-1. Install [Git](https://git-scm.com), [Python 3.10 or newer](https://www.python.org) and [rustup](https://rustup.rs).
-   On Windows, let rustup install the Visual Studio build tools if it offers to. Then open a new terminal.
+1. Install [Git](https://git-scm.com), [Python 3.10 or newer](https://www.python.org) and [rustup](https://rustup.rs),
+   then open a new terminal.
+   - **Windows:** let rustup install the Visual Studio build tools if it offers to.
+   - **Ubuntu and Debian:** run `sudo apt install git curl build-essential python3-venv python3-tk` before rustup, and
+     install PJRC's [udev rules](https://www.pjrc.com/teensy/00-teensy.rules), or uploads are refused.
 2. In this folder (`rust/`):
 
    Windows
@@ -22,10 +25,9 @@ The version in use. It runs on [RTIC](https://rtic.rs) on a Teensy 4.1. The hard
    .venv/bin/python tools/test.py
    ```
    The last line runs the unit tests, which need no board. The first run downloads the right Rust compiler.
-3. Linux only: install PJRC's [udev rules](https://www.pjrc.com/teensy/00-teensy.rules), or uploads are refused.
 
 Everything else in this README uses plain `python` and `pio`. Run `.venv\Scripts\activate` (or
-`source .venv/bin/activate`) once per terminal to make those work, or type the full path.
+`source .venv/bin/activate`) once per terminal to make those work. If PowerShell refuses it, type `cmd` first.
 
 ## The dashboard
 

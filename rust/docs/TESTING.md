@@ -42,7 +42,8 @@ For longer checks with graphs, use the [bench tests](../../docs/BENCH_TESTING.md
 use super::*;
 use crate::testkit::prelude::*;
 
-crate::cases!("control/pid": reset_clears_the_integral, my_new_test);   // every test has to be in this list
+// Every test has to be in this list.
+crate::cases!("control/pid": reset_clears_the_integral, my_new_test);
 
 fn my_new_test() -> TestResult {
     let mut pid = Pid::default();

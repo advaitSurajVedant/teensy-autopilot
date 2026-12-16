@@ -17,23 +17,23 @@ state,140000000,disarmed,arm,manual,ok
 
 ## Streams
 
-| Stream | Columns after the time | How often |
+| Stream | How often | Columns after the time |
 |---|---|---|
-| `imu` | `qw,qx,qy,qz,gx_rps,gy_rps,gz_rps,accuracy` | every sample, 100 Hz |
-| `baro` | `pressure_pa,temp_c` | every sample, about 84 Hz |
-| `airspeed` | `diff_pa,temp_c,airspeed_mps` | every sample, 50 Hz |
-| `range` | `distance_mm,status` | every sample, 20 Hz |
-| `gps` | `fix,sats,lat_deg,lon_deg,alt_m,speed_mps,course_deg,hdop` | every position, 5 Hz |
-| `rc` | `ch1` to `ch8`, µs | `log.rc_hz`, 10 Hz |
-| `radio` | `rx_msgs,rx_drops,tx_msgs,tx_drops,rssi,remrssi,gcs_seen` | 1 Hz |
-| `est` | `roll_deg,pitch_deg,yaw_deg,p_dps,q_dps,r_dps,alt_m,airspeed_mps,att_ok,alt_ok,air_ok,gps_ok` | `log.ctrl_hz`, 20 Hz |
-| `ctrl` | `state,armed,roll_cmd,pitch_cmd,yaw_cmd,thr_cmd,loop_us,missed` | `log.ctrl_hz` |
-| `pwm` | `ch1` to `ch12`, µs, 0 = no pulses | `log.ctrl_hz` |
-| `state` | `from,event,to,result` | every state change, and every refused arm or disarm |
-| `sd` | `ok,bytes,kbps,max_write_us,errors,dropped` | 1 Hz |
-| `health` | `device,state,ok,errors,rate_hz` | 1 Hz, one line per device |
-| `i2c` (Rust only) | `device,addr,transactions,errors,max_poll_us,load_pct` | 1 Hz, one line per I2C sensor |
-| `uart` (Rust only) | `port,rx_bytes,tx_bytes,rx_overruns,rx_errors,tx_dropped` | 1 Hz, `gps` and `radio` |
+| `imu` | every sample, 100 Hz | `qw, qx, qy, qz, gx_rps, gy_rps, gz_rps, accuracy` |
+| `baro` | every sample, about 84 Hz | `pressure_pa, temp_c` |
+| `airspeed` | every sample, 50 Hz | `diff_pa, temp_c, airspeed_mps` |
+| `range` | every sample, 20 Hz | `distance_mm, status` |
+| `gps` | every position, 5 Hz | `fix, sats, lat_deg, lon_deg, alt_m, speed_mps, course_deg, hdop` |
+| `rc` | `log.rc_hz`, 10 Hz | `ch1` to `ch8`, µs |
+| `radio` | 1 Hz | `rx_msgs, rx_drops, tx_msgs, tx_drops, rssi, remrssi, gcs_seen` |
+| `est` | `log.ctrl_hz`, 20 Hz | `roll_deg, pitch_deg, yaw_deg, p_dps, q_dps, r_dps, alt_m, airspeed_mps, att_ok, alt_ok, air_ok, gps_ok` |
+| `ctrl` | `log.ctrl_hz` | `state, armed, roll_cmd, pitch_cmd, yaw_cmd, thr_cmd, loop_us, missed` |
+| `pwm` | `log.ctrl_hz` | `ch1` to `ch12`, µs, 0 = no pulses |
+| `state` | every state change, and every refused arm or disarm | `from, event, to, result` |
+| `sd` | 1 Hz | `ok, bytes, kbps, max_write_us, errors, dropped` |
+| `health` | 1 Hz, one line per device | `device, state, ok, errors, rate_hz` |
+| `i2c` (Rust only) | 1 Hz, one line per I2C sensor | `device, addr, transactions, errors, max_poll_us, load_pct` |
+| `uart` (Rust only) | 1 Hz, `gps` and `radio` | `port, rx_bytes, tx_bytes, rx_overruns, rx_errors, tx_dropped` |
 
 | Column | Meaning |
 |---|---|

@@ -12,30 +12,35 @@ Both versions use the same pins, parameters and log lines, so the shared pages a
 
 ## Setup
 
-Windows, in this folder (`cpp/`):
+Install Git and Python the way the [Rust version](../rust/README.md#setup) says. Then, in this folder (`cpp/`):
 
+Windows
 ```bat
 python -m venv .venv
 .venv\Scripts\pip install platformio pyserial matplotlib
 .venv\Scripts\activate
 ```
+macOS and Linux
+```sh
+python3 -m venv .venv
+.venv/bin/pip install platformio pyserial matplotlib
+source .venv/bin/activate
+```
 
-macOS and Linux: `python3 -m venv .venv`, `.venv/bin/pip install platformio pyserial matplotlib`, then
-`source .venv/bin/activate`.
+If PowerShell refuses the last line, type `cmd` first.
 
 ## Using it
 
 ```sh
-pio run -e flight                       # build the flight firmware (add -t upload to upload it)
-python tools/host_tests.py              # unit tests on the PC. Needs g++ or clang++ (MinGW on Windows).
-python tools/bench.py run baro          # test one sensor, with graphs and a report
-python tools/dashboard.py               # an older dashboard for this version's test firmware (env "dashboard")
+pio run -e flight                 # build the flight firmware (add -t upload to upload it)
+python tools/host_tests.py        # unit tests on the PC. Needs g++ or clang++ (MinGW on Windows).
+python tools/bench.py run baro    # test one sensor, with graphs and a report
+python tools/dashboard.py         # the older dashboard, with its own test firmware
 ```
 
 Leave the servo pins empty. The flight firmware sends pulses on outputs 1 to 4 as soon as it boots.
 
-The newer dashboard is in `rust/tools`. It also reads this version's sensors, through
-[test_bench](../rust/tools/hw_tests/README.md).
+The [dashboard in `rust/tools`](../rust/README.md#the-dashboard) is newer and shows more.
 
 ## Where things are
 
@@ -46,7 +51,9 @@ src/state_machine/  arming, flight states and failsafe. flight_rules.cpp is the 
 src/algorithms/     estimator, control laws, PID, mixer
 src/drivers/        one folder per device
 src/services/       console, SD logging, telemetry, health reports
-src/core/ messages/ platform/    parameters, log lines, time, the data passed between parts, Teensy wrappers
+src/core/           parameters, log lines, time
+src/messages/       the data passed between parts
+src/platform/       the Teensy's I2C and serial ports
 src/bench/          the one-device-at-a-time test firmware, and the dashboard firmware
 test/               unit tests
 tools/              bench tool, dashboard, unit test runner

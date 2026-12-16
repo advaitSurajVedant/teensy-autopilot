@@ -40,10 +40,10 @@ The limits are loose. They're in `tools/bench_plans.py`, so tighten them once yo
 ### More tools
 
 ```sh
-python tools/bench.py monitor baro      # live graphs and a console, records everything
-python tools/config_sweep.py imu        # tries every useful setting of imu, baro, gps or range
-python tools/flight_soak.py             # Rust: a minute of flight firmware, fails on any new sensor error
-python tools/radio_link_check.py --port COM5   # Rust: asks the Teensy for parameters over the radio
+python tools/bench.py monitor baro             # live graphs and a console, records everything
+python tools/config_sweep.py imu               # tries every useful setting of imu, baro, gps or range
+python tools/flight_soak.py                    # Rust: counts sensor errors for a minute
+python tools/radio_link_check.py --port COM5   # Rust: asks for parameters over the radio
 ```
 
 `radio_link_check.py` needs `pip install pymavlink` and a MAVLink ground radio on that port, not the Teensy's USB.

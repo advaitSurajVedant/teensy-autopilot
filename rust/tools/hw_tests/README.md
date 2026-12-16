@@ -7,7 +7,7 @@ Small C++ programs for the Teensy, separate from the flight firmware. None of th
 | `test_bench` | Every sensor, both XR1 radios and the SD card in one firmware. The dashboard shows it. | **Upload firmware** in the dashboard (`tools/test_bench.py`) |
 | `sd_check` | Says whether the SD card and the slot work, without the Rust firmware | double-click `run.bat`, or `pio run -t upload` and `pio device monitor` in its folder |
 | `elrs_loopback` | Tests two XR1s against each other ([guide](elrs_loopback/README.md)) | `flash_xr1s.py` or `upload.bat` in its folder |
-| `elrs_bridge` | Lets the PC reach an XR1 through the Teensy. `flash_xr1s.py` uploads it. | |
+| `elrs_bridge` | Lets the PC reach an XR1 through the Teensy, to flash it | `flash_xr1s.py` uploads it |
 | `radio_lab` | `test_bench` with only the radio part, for when the sensor libraries don't build | `pio run -t upload` in its folder, then open the dashboard |
 
 `test_bench/src/` has copies of the drivers and control code from `cpp/src/`. If you change one, change both.

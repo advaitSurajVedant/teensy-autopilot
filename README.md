@@ -34,8 +34,11 @@ Every connection is in [docs/WIRING.md](docs/WIRING.md).
 
 ## Quick start
 
-1. Install [Git](https://git-scm.com), [Python 3.10 or newer](https://www.python.org) and [rustup](https://rustup.rs).
-   On Windows, let rustup install the Visual Studio build tools if it offers to. Then open a new terminal.
+1. Install [Git](https://git-scm.com), [Python 3.10 or newer](https://www.python.org) and [rustup](https://rustup.rs),
+   then open a new terminal.
+   - **Windows:** let rustup install the Visual Studio build tools if it offers to.
+   - **Ubuntu and Debian:** run `sudo apt install git curl build-essential python3-venv python3-tk` before rustup, and
+     install PJRC's [udev rules](https://www.pjrc.com/teensy/00-teensy.rules), or uploads are refused.
 2. Get the code and run the tests. They need no board.
 
    Windows
@@ -54,7 +57,6 @@ Every connection is in [docs/WIRING.md](docs/WIRING.md).
    .venv/bin/pip install platformio pyserial matplotlib
    .venv/bin/python tools/test.py
    ```
-   On Linux, also install PJRC's [udev rules](https://www.pjrc.com/teensy/00-teensy.rules), or uploads are refused.
 3. Plug the Teensy in, with **nothing on the servo pins**, and open the dashboard: double-click
    `tools\test_bench.bat`, or run `.venv/bin/python tools/test_bench.py`.
 4. Press **Upload Rust flight**. The first build takes a few minutes. Every sensor, the radio and the SD card then show

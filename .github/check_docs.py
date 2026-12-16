@@ -71,7 +71,8 @@ def check_streams():
     for stream, columns in streams:
         if stream == "rc":  # written as "ch1 to ch8"
             continue
-        if not re.search(rf"^\| `{stream}`.*\| `{re.escape(columns)}`", page, re.M):
+        shown = re.escape(columns.replace(",", ", "))
+        if not re.search(rf"^\| `{stream}`.*\| `{shown}` \|$", page, re.M):
             problems.append(f"docs/LOG_FORMAT.md: {stream} has the columns {columns}")
 
 

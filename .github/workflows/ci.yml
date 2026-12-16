@@ -50,6 +50,25 @@ jobs:
           .venv/bin/python -m platformio run -e flight -t upload | tee upload.log || true
           grep "Teensy upload attempt 3/3" upload.log
 
+  # The same on a bare Ubuntu, with nothing installed but what the README lists.
+  quick-start-bare-ubuntu:
+    runs-on: ubuntu-latest
+    container: ubuntu:24.04
+    defaults: { run: { working-directory: rust, shell: bash } }
+    steps:
+      - run: apt-get update -q && apt-get install -y -q git curl build-essential python3-venv python3-tk
+        working-directory: /
+      - run: curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+        working-directory: /
+      - uses: actions/checkout@v4
+      - run: python3 -m venv .venv
+      - run: .venv/bin/pip install platformio pyserial matplotlib
+      - run: .venv/bin/python tools/test.py
+      - run: .venv/bin/python -m platformio run -e flight
+      - run: apt-get install -y -q xvfb xauth
+      - run: xvfb-run -a ../.venv/bin/python -m unittest -v test_dashboard
+        working-directory: rust/tools
+
   docs:
     runs-on: ubuntu-latest
     steps:
