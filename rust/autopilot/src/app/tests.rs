@@ -10,6 +10,7 @@ use crate::testkit::prelude::*;
 
 crate::cases!("app":
     arms_flies_and_fails_safe,
+    arm_switch_works_after_a_dropout,
     refuses_to_arm_without_airspeed,
     all_parameters_have_unique_short_names,
     hundred_cycles,
@@ -69,6 +70,29 @@ fn arms_flies_and_fails_safe() -> TestResult {
     ensure_eq!(ap.mode(), FlightState::Failsafe);
     ensure_eq!((out.pulses[2], out.pulses[0]), (1000, 1500)); // throttle cut, surfaces centred
     ensure!(out.changes.iter().any(|c| c.to == FlightState::Failsafe), "the change is reported");
+    Ok(())
+}
+
+/// The switch goes down while RC is lost: the vehicle must not come back armed.
+fn arm_switch_works_after_a_dropout() -> TestResult {
+    let cfg = AutopilotConfig::default();
+    let mut ap = Autopilot::new();
+    let mut rc = rc_idle();
+    step(&mut ap, &cfg, healthy_sensors(), rc, 10, 10);
+    rc.ch[4] = 2000;
+    step(&mut ap, &cfg, healthy_sensors(), rc, 20, 20);
+    ensure_eq!(ap.mode(), FlightState::Manual);
+    step(&mut ap, &cfg, healthy_sensors(), rc, 20, 1000);
+    ensure_eq!(ap.mode(), FlightState::Failsafe);
+    rc.ch[4] = 1000; // switch down, but the throttle stick was left up
+    rc.ch[2] = 1600;
+    let out = step(&mut ap, &cfg, healthy_sensors(), rc, 1010, 1010);
+    ensure_eq!(ap.mode(), FlightState::Manual); // no disarm with the throttle up...
+    ensure!(out.changes.iter().any(|c| !c.accepted), "...and the refusal is logged");
+    rc.ch[2] = 1000;
+    let out = step(&mut ap, &cfg, healthy_sensors(), rc, 1020, 1020);
+    ensure_eq!(ap.mode(), FlightState::Disarmed);
+    ensure_eq!((out.pulses[2], out.pulses[0]), (1000, 1500));
     Ok(())
 }
 

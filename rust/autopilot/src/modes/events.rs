@@ -1,6 +1,10 @@
 //! Turns this cycle's inputs into state-machine events (same rules as C++):
 //! edges for boot, sensors ready/lost, RC lost/restored and arm-switch flips;
-//! the mode switch is sent every cycle. The arm switch must be *moved* to arm.
+//! the mode switch is sent every cycle.
+//!
+//! Arming needs the switch to be *moved* up while RC is there. Disarming only needs
+//! it to be down: it counts if it was moved while RC was lost, and a disarm refused
+//! because the throttle was up is sent again once the throttle is down.
 
 use super::{Conditions, Event};
 use crate::core::{Duration, Instant};
@@ -74,8 +78,12 @@ pub struct EventDetector {
     booted: bool,
     sensors_ready: bool,
     rc_ok: bool,
-    /// None = position unknown (must be seen low before it can arm)
+    /// Where the arm switch was last seen (None = never).
     arm_switch_high: Option<bool>,
+    /// The switch has been seen low since RC (re)appeared, so moving it up arms.
+    can_arm: bool,
+    /// The switch went down with the throttle up, so that disarm was refused.
+    disarm_pending: bool,
 }
 
 impl EventDetector {
@@ -124,24 +132,25 @@ impl EventDetector {
                 Event::RcLost
             });
             if !rc_ok {
-                self.arm_switch_high = None;
+                self.can_arm = false;
             }
         }
         if rc_ok {
             let arm = channel(rc, cfg.arm_ch) as i32;
             if arm <= cfg.switch_low_us {
-                if self.arm_switch_high == Some(true) {
+                let moved = self.arm_switch_high != Some(false);
+                if moved || (self.disarm_pending && c.throttle_low) {
                     emit(Event::DisarmRequest);
+                    self.disarm_pending = !c.throttle_low;
                 }
                 self.arm_switch_high = Some(false);
+                self.can_arm = true;
             } else if arm >= cfg.switch_high_us {
-                if self.arm_switch_high == Some(false) {
+                if self.can_arm && self.arm_switch_high == Some(false) {
                     emit(Event::ArmRequest);
                 }
-                // Already up when first seen: stays unknown until flipped down.
-                if self.arm_switch_high.is_some() {
-                    self.arm_switch_high = Some(true);
-                }
+                self.arm_switch_high = Some(true);
+                self.disarm_pending = false;
             }
             let mode = channel(rc, cfg.mode_ch);
             emit(if mode >= 1500 {

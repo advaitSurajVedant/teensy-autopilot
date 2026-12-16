@@ -148,6 +148,76 @@ TEST(event_detector_requires_arm_switch_toggle) {
     CHECK(has(n, Event::RcLost) && !c.rc_ok);
 }
 
+// Feeds an EventDetector one RC frame and says whether it asked to arm or disarm.
+struct ArmSwitch {
+    RcMapConfig cfg;
+    EventDetector detector{cfg};
+    bool arm = false, disarm = false;
+
+    void step(uint16_t switch_us, uint16_t throttle_us, uint32_t rc_age_ms = 0) {
+        RcSample rc;
+        rc.ch[2] = throttle_us;
+        rc.ch[4] = switch_us;
+        Conditions c;
+        Event ev[EventDetector::kMaxEvents];
+        const int n = detector.update(rc, rc_age_ms, true, true, c, ev);
+        arm = disarm = false;
+        for (int i = 0; i < n; ++i) {
+            arm = arm || ev[i] == Event::ArmRequest;
+            disarm = disarm || ev[i] == Event::DisarmRequest;
+        }
+    }
+};
+
+TEST(arm_switch_down_disarms_after_a_dropout) {
+    ArmSwitch s;
+    s.step(1000, 1000);
+    s.step(2000, 1000);
+    CHECK(s.arm);
+    // Switch still up when RC comes back: nothing until it's moved, then it disarms at once.
+    s.step(2000, 1000, 600);
+    s.step(2000, 1000);
+    CHECK(!s.arm && !s.disarm);
+    s.step(1000, 1000);
+    CHECK(s.disarm);
+    s.step(2000, 1000);
+    CHECK(s.arm);
+    // Switch moved down while RC was lost: disarms as soon as RC is back.
+    s.step(2000, 1000, 600);
+    s.step(1000, 1000);
+    CHECK(s.disarm);
+    // Switch down before and after a dropout: it didn't move.
+    s.step(1000, 1000, 600);
+    s.step(1000, 1000);
+    CHECK(!s.disarm);
+}
+
+TEST(refused_disarm_is_sent_again_at_low_throttle) {
+    ArmSwitch s;
+    s.step(1000, 1000);
+    s.step(2000, 1000);
+    s.step(1000, 1600);
+    CHECK(s.disarm);  // sent at the flip, so the refusal is logged
+    s.step(1000, 1600);
+    CHECK(!s.disarm);  // throttle still up
+    s.step(1000, 1000);
+    CHECK(s.disarm);  // sent again once the throttle is down
+    s.step(1000, 1000);
+    CHECK(!s.disarm);
+    // Moving the switch back up cancels it.
+    s.step(2000, 1000);
+    s.step(1000, 1600);
+    s.step(2000, 1600);
+    s.step(2000, 1000);
+    CHECK(!s.disarm);
+    // With the switch down the whole time, the throttle alone never disarms.
+    ArmSwitch down;
+    down.step(1000, 1000);
+    down.step(1000, 1600);
+    down.step(1000, 1000);
+    CHECK(!down.disarm);
+}
+
 // ---------------------------------------------------------------- algorithms
 TEST(pid_p_i_d_and_limits) {
     PidGains g{2.0f, 1.0f, 0.5f, 0.1f, 1.0f};
@@ -235,6 +305,33 @@ TEST(flight_core_arms_flies_and_failsafes) {
     bool logged = false;
     for (int i = 0; i < out.change_count; ++i) logged = logged || out.changes[i].to == FlightState::Failsafe;
     CHECK(logged);
+}
+
+// The switch goes down while RC is lost: the vehicle must not come back armed.
+TEST(flight_core_arm_switch_works_after_a_dropout) {
+    FlightConfig cfg;
+    FlightCore core(cfg);
+    SensorInputs in;
+    in.imu_ok = in.baro_ok = in.air_ok = in.baro_fresh = true;
+    in.baro.pressure_pa = 101325;
+    RcSample rc;
+    rc.ch[2] = 1000;
+    rc.ch[4] = 1000;
+    FlightCore::Output out;
+    core.step(in, rc, 0, 10, out);
+    rc.ch[4] = 2000;
+    core.step(in, rc, 0, 20, out);
+    CHECK(core.state() == FlightState::Manual);
+    core.step(in, rc, 1000, 1020, out);
+    CHECK(core.state() == FlightState::Failsafe);
+    rc.ch[4] = 1000;  // switch down, but the throttle stick was left up
+    rc.ch[2] = 1600;
+    core.step(in, rc, 0, 1030, out);
+    CHECK(core.state() == FlightState::Manual);  // no disarm with the throttle up
+    rc.ch[2] = 1000;
+    core.step(in, rc, 0, 1040, out);
+    CHECK(core.state() == FlightState::Disarmed);
+    CHECK(out.pulses[2] == 1000 && out.pulses[0] == 1500);
 }
 
 TEST(flight_core_refuses_arm_without_required_sensors) {

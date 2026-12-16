@@ -2,9 +2,12 @@
 //
 // Edge-triggered: boot, sensors ready/lost, RC lost/restored, arm switch flips.
 // Level-triggered: the mode switch (sent every cycle; the table ignores it when
-// it doesn't apply). The arm switch must be *moved* to arm, so the vehicle never
-// re-arms by itself after a failsafe disarm with the switch still up.
-// External requests (console, ground station) are queued with request().
+// it doesn't apply). External requests (console, ground station) are queued with
+// request().
+//
+// Arming needs the switch to be *moved* up while RC is there. Disarming only needs
+// it to be down: it counts if it was moved while RC was lost, and a disarm refused
+// because the throttle was up is sent again once the throttle is down.
 #pragma once
 
 #include <cstdint>
@@ -47,7 +50,9 @@ private:
     bool booted_ = false;
     bool sensors_ready_ = false;
     bool rc_ok_ = false;
-    int8_t arm_switch_ = -1;  // -1 unknown, 0 low, 1 high
+    int8_t arm_switch_ = -1;       // where it was last seen: -1 never, 0 low, 1 high
+    bool can_arm_ = false;         // seen low since RC (re)appeared, so moving it up arms
+    bool disarm_pending_ = false;  // went down with the throttle up, so that disarm was refused
     Event pending_[kMaxEvents] = {};
     int pending_count_ = 0;
 };
