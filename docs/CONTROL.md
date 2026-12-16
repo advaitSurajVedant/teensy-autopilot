@@ -58,11 +58,11 @@ stateDiagram-v2
   [*] --> preflight
   preflight --> disarmed: sensors ready
   disarmed --> preflight: sensors lost
-  disarmed --> manual: arm, if sensors ready, radio ok and throttle low
-  manual --> stabilize: mode switch up, if the IMU is ok
-  stabilize --> manual: mode switch down, or sensors lost
-  manual --> disarmed: disarm, if throttle low
-  stabilize --> disarmed: disarm, if throttle low
+  disarmed --> manual: arm
+  manual --> disarmed: disarm
+  manual --> stabilize: mode switch up
+  stabilize --> manual: mode switch down
+  stabilize --> disarmed: disarm
   manual --> failsafe: radio lost
   stabilize --> failsafe: radio lost
   failsafe --> manual: radio back
@@ -75,6 +75,12 @@ stateDiagram-v2
 | manual | sticks straight to the outputs |
 | stabilize | roll and pitch sticks set an angle, PID loops hold it |
 | failsafe | throttle 0, surfaces centered |
+
+| To | It needs |
+|---|---|
+| arm | sensors ready, the radio, and the throttle low |
+| disarm | the throttle low, except in failsafe |
+| stay in stabilize | a working IMU. Without it, it drops to manual. |
 
 **Sensors ready** means the IMU and barometer are ok, plus the airspeed sensor if `sys.req_air` is 1 (the default)
 and a GPS fix if `sys.req_gps` is 1. **Throttle low** is `rc.thr_low_us` or less. **Radio lost** is no stick data
@@ -97,7 +103,7 @@ Two other ways to arm or disarm go through the same rules: `arm` and `disarm` on
 - The mode switch is channel `rc.mode_ch` (6 by default). 1500 µs or more is stabilize.
 - After a failsafe the vehicle goes back to manual or stabilize as soon as the radio is back, with the throttle where
   the stick is.
-- Losing a sensor in manual changes nothing. In stabilize it goes to manual.
+- Losing any other sensor in the air doesn't change the state. The control laws don't need it.
 - In failsafe, outputs set to copy an RC channel keep the last value they got.
 - Every state change, and every refused arm or disarm, is a `state` line in the log.
 

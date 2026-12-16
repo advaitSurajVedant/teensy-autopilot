@@ -6,7 +6,7 @@ card.
 
 ## Status
 
-| | |
+| Part | State |
 |---|---|
 | Sensors, radio receiver, SD logging, 100 Hz loop | Work together on a breadboard, disarmed |
 | **Servo and ESC outputs** | **Not tested.** No servo, ESC or scope has ever been connected. |
@@ -62,7 +62,7 @@ Every connection is in [docs/WIRING.md](docs/WIRING.md).
 
 ## What's in here
 
-| Folder | |
+| Folder | What's in it |
 |---|---|
 | [`rust/`](rust/README.md) | The version in use, the dashboard and the bench tools |
 | [`cpp/`](cpp/README.md) | The first version, kept as a reference. Its sensor drivers have run on the board, its flight firmware hasn't. |
