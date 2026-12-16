@@ -1,5 +1,11 @@
 name: ci
-on: [push, pull_request]
+# Once per change: on the pull request, and again on main after the merge.
+on:
+  pull_request:
+  push: { branches: [main] }
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # The quick start in README.md, on clean PCs.
@@ -37,8 +43,6 @@ jobs:
       - run: .venv/bin/pip install platformio pyserial matplotlib
       - run: .venv/bin/python tools/test.py
       - run: .venv/bin/python -m platformio run -e flight
-      - if: runner.os == 'Linux'
-        run: sudo apt-get update -q && sudo apt-get install -y -q xvfb
       - run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} ../.venv/bin/python -m unittest -v test_dashboard test_firmware_upload test_bench_plans
         working-directory: rust/tools
       # The simulated bench in docs/BENCH_TESTING.md.
@@ -56,7 +60,13 @@ jobs:
     container: ubuntu:24.04
     defaults: { run: { working-directory: rust, shell: bash } }
     steps:
-      - run: apt-get update -q && apt-get install -y -q git curl build-essential python3-venv python3-tk
+      # Ubuntu's servers sometimes miss a file for a moment, so try up to three times.
+      - run: |
+          for i in 1 2 3; do
+            apt-get update -q && apt-get install -y -q git curl build-essential python3-venv python3-tk && exit 0
+            sleep 30
+          done
+          exit 1
         working-directory: /
       - run: curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
         working-directory: /
@@ -65,7 +75,12 @@ jobs:
       - run: .venv/bin/pip install platformio pyserial matplotlib
       - run: .venv/bin/python tools/test.py
       - run: .venv/bin/python -m platformio run -e flight
-      - run: apt-get install -y -q xvfb xauth
+      - run: |
+          for i in 1 2 3; do
+            apt-get install -y -q xvfb xauth && exit 0
+            sleep 30 && apt-get update -q
+          done
+          exit 1
       - run: xvfb-run -a ../.venv/bin/python -m unittest -v test_dashboard
         working-directory: rust/tools
 

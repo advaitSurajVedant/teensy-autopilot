@@ -82,21 +82,20 @@ pull-ups, and a 15 ms limit on how long a sensor may hold the clock low.
   stuck, the firmware clocks SCL until the sensor lets go.
 - `python tools/test.py platform/i2c --board` reads the settings back and checks them.
 
-## Memory
+## If the code doesn't fit
 
-The code runs from fast memory (ITCM). `flight` and `bench` have 192 KB of it, and **the flight firmware already uses
-about 189 KB.** When it stops fitting, the linker says:
+The Teensy has plenty of memory, but the firmware only sets 192 KB of it aside for code, and `flight` uses 189 KB.
+After you add something, the build may stop with:
 
 ```
 error: section '.text' will not fit in region 'ITCM': overflowed by 6508 bytes
 ```
 
-Then change one line in `firmware/build.rs`, so `flight` uses the same layout as the `selftest` firmware (320 KB for
-code):
+Give the code 320 KB by changing this line in `firmware/build.rs`:
 
 ```rust
 println!("cargo:rustc-link-arg-bin=flight=-Tselftest_link.x");   // was -Tt4link.x
 ```
 
-The selftest firmware has run on the board with that layout. The flight firmware links with it, but hasn't been run
-that way.
+The `selftest` firmware already runs on the board this way. The flight firmware builds this way, but hasn't been tried
+on the board.

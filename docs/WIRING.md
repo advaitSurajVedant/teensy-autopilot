@@ -39,7 +39,7 @@ module pin (IMU INT and RST, GPS PPS and so on).
 ## Moving it to a perfboard
 
 1. Solder female headers for the Teensy and the modules instead of soldering them down, so they can be reused
-   on the PCB.
+   on a PCB later.
 2. Run 3.3 V and ground as two rails. The receiver is the only part on 5 V.
 3. Keep SDA and SCL short, and leave room for two pull-up resistors (2.2 to 4.7 kΩ, from SDA and SCL to
    3.3 V). The barometer misses a few readings a minute on the shared bus

@@ -250,7 +250,7 @@ records it and writes a report.
 | `tasks/sensors.rs` | a `battery: Ina219` field in `I2cSensors`, in `new()`, `configure()`, `all()` and `DEVS`. The `4`s become `5`. |
 | `logging.rs` | `(BatterySample::STREAM, BatterySample::FIELDS)` in `SCHEMAS` |
 
-If the linker says the code no longer fits, see [Memory](ARCHITECTURE.md#memory).
+If the build says the code will not fit, [change one line](ARCHITECTURE.md#if-the-code-doesnt-fit).
 
 ## 6. Using it in a decision
 

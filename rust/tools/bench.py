@@ -161,6 +161,9 @@ def finish(name, out, lines, port, skipped=()):
     verdict = "PASS" if checker.passed else "FAIL"
     left_out = f" Skipped, needs a person: {', '.join(sorted(skipped))}." if skipped else ""
     print(f"\n{verdict}: {sum(r.passed for r in checker.results)}/{len(checker.results)} checks.{left_out} Report: {out / 'report.md'}")
+    for r in checker.results:
+        if not r.passed:
+            print(f"  {r.phase}: {r.name} is {r.value}, should be {r.limit}")
     return 0 if checker.passed else 1
 
 
