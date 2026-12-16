@@ -19,7 +19,7 @@ Results go to bench_results/<device>/<YYYYmmdd-HHMMSS>/:
     <stream>.csv   one CSV per data stream, with the phase of each row
     report.json    the same as report.md, machine readable
 
-Needs: Python 3.9+, pyserial, matplotlib, PlatformIO for uploads:
+Needs: Python 3.10+, pyserial, matplotlib, PlatformIO for uploads:
     pip install pyserial matplotlib platformio
     (uv: uv run --with pyserial --with matplotlib --with platformio python tools/bench.py ...)
 """
@@ -78,6 +78,13 @@ def show_setup(plan, auto):
         input("\nWired up? Press Enter to build and upload... ")
 
 
+def wait_for_firmware(link, view, limit_s=60):
+    """Until the first line arrives, so the first phase isn't empty (the simulation compiles first)."""
+    deadline = time.monotonic() + limit_s
+    while not link.snapshot(0) and time.monotonic() < deadline:
+        view.wait(0.5, "Waiting for the firmware...")
+
+
 def run_plan(name, args):
     plan = PLANS[name]
     if args.auto and plan.needs_person:
@@ -94,6 +101,7 @@ def run_plan(name, args):
     skipped = set()
     shown = 0
     try:
+        wait_for_firmware(link, view)
         view.wait(1.5, "Connecting...")  # let the board boot / settle
         for cmd in ("hello", "schema", f"params {PARAM_PREFIX[name]}".strip()):
             link.send(cmd)

@@ -41,6 +41,11 @@ jobs:
         run: sudo apt-get update -q && sudo apt-get install -y -q xvfb
       - run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} ../.venv/bin/python -m unittest -v test_dashboard test_firmware_upload test_bench_plans
         working-directory: rust/tools
+      # The simulated bench in docs/BENCH_TESTING.md.
+      - run: |
+          .venv/bin/python tools/sim_pty.py cargo run -q -p autopilot --example sim_bench_baro --features testkit > port.txt &
+          sleep 5
+          .venv/bin/python tools/bench.py run baro --no-upload --auto --no-plot --port "$(head -1 port.txt)"
       - run: |
           .venv/bin/python -m platformio run -e flight -t upload | tee upload.log || true
           grep "Teensy upload attempt 3/3" upload.log

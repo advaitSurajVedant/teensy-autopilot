@@ -38,8 +38,9 @@ class Dashboard(unittest.TestCase):
 
     def tearDown(self):
         self.app.link = None
-        if self.app.ui_log:
-            self.app.ui_log.close()
+        for log in (self.app.ui_log, self.app.log_file, self.app.packet_csv):
+            if log:
+                log.close()  # Windows can't delete the folder while one is open
         for job in self.root.tk.call("after", "info"):
             self.root.after_cancel(job)
         self.root.destroy()

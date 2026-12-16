@@ -57,7 +57,8 @@ on pin 2, and that's all. When you start:
 2. Put a scope or a servo tester on pin 2 and run `python tools/bench.py run pwm`. It holds all 12 outputs at 1500 µs,
    then sweeps them from 1000 to 2000 µs. Do the same for the other 11 pins.
 3. Connect one servo. Power it from its own 5 V supply, not from the Teensy, and join the grounds.
-4. Load the flight firmware and check which way each surface moves. `outN.rev 1` reverses one.
+4. Load the flight firmware, arm it with the Pocket, and check which way each surface moves. `outN.rev 1` reverses
+   one.
 5. Connect the ESC last. Check that the motor stays off while disarmed, and that failsafe stops it.
 
 ## What has been measured
@@ -84,5 +85,6 @@ A simulated barometer bench runs on Linux and macOS, so you can try the tool. Fr
 
 ```sh
 python tools/sim_pty.py cargo run -q -p autopilot --example sim_bench_baro --features testkit
-python tools/bench.py run baro --no-upload --auto --port /dev/pts/5      # in another terminal, with the port it printed
+# in another terminal, with the port it printed:
+python tools/bench.py run baro --no-upload --auto --port /dev/pts/5
 ```

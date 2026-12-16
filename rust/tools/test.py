@@ -16,7 +16,7 @@ Board runs are saved to bench_results/selftest/<YYYYmmdd-HHMMSS>/:
     report.json   the same, machine readable
     session.log   every line from the board
 
-Needs: Python 3.9+ and Rust (cargo). For --board: pyserial and PlatformIO
+Needs: Python 3.10+ and Rust (cargo). For --board: pyserial and PlatformIO
     pip install pyserial platformio
 """
 from __future__ import annotations

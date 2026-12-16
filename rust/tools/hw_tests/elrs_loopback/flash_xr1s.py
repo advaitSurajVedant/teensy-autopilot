@@ -18,7 +18,7 @@ stay in their bootloader until you power-cycle them.
 Recovery: if an XR1 doesn't answer the "bl" command, hold its BIND button while powering
 it on (ROM bootloader) and run this again with --only <tx|rx> --no-reboot-cmd.
 
-Needs: git, Python 3.9+ with pyserial, PlatformIO, internet (GitHub + artifactory.expresslrs.org).
+Needs: git, Python 3.10+ with pyserial, PlatformIO, internet (GitHub + artifactory.expresslrs.org).
 """
 from __future__ import annotations
 

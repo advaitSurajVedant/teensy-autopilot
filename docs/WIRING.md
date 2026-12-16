@@ -54,9 +54,9 @@ module pin (IMU INT and RST, GPS PPS and so on).
 **Before power, USB unplugged:** there should be no short between 3.3 V and ground, 5 V and ground, 3.3 V and
 5 V, or SDA and SCL. Each net in the table should beep from end to end.
 
-**After power:** set up the tools once ([rust/README.md](../rust/README.md#setup)), then open
-`rust\tools\test_bench.bat` and press **Upload Rust flight**. With the Pocket on and a card in the slot, every
-dot in the top bar should turn green. Then type `i2c scan` in the Console tab. All four sensors should answer:
+**After power:** [open the dashboard](../rust/README.md#the-dashboard) and press **Upload Rust flight**. With the
+Pocket on and a card in the slot, every dot in the top bar should turn green. Then type `i2c scan` in the Console
+tab. All four sensors should answer:
 
 ```
 #i2c_scan,<time>,0x28,0x29,0x4A,0x77
