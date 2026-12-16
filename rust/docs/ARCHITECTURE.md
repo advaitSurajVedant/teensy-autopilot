@@ -82,32 +82,20 @@ pull-ups, and a 15 ms limit on how long a sensor may hold the clock low.
   stuck, the firmware clocks SCL until the sensor lets go.
 - `python tools/test.py platform/i2c --board` reads the settings back and checks them.
 
-## Memory
+## If the code doesn't fit
 
-The code runs from fast memory (ITCM). teensy4-bsp's linker script always sets 192 KB of it aside for code, and **the
-flight firmware already uses 189 KB.** The rest of the Teensy is mostly empty:
-
-| Memory | Size | Used by `flight` |
-|---|---|---|
-| Fast, for code (ITCM) | 192 KB | 189 KB |
-| Fast, for data (DTCM) | 320 KB | 118 KB, with a 64 KB stack |
-| Slower RAM (OCRAM) | 512 KB | 83 KB |
-| Flash | 7936 KB | 260 KB |
-
-The C++ version doesn't have this limit. The Arduino tools set aside as much as its code needs.
-
-When the code stops fitting, the linker says:
+The Teensy has plenty of memory, but the firmware only sets 192 KB of it aside for code, and `flight` uses 189 KB.
+After you add something, the build may stop with:
 
 ```
 error: section '.text' will not fit in region 'ITCM': overflowed by 6508 bytes
 ```
 
-Then change one line in `firmware/build.rs`, so `flight` uses the same layout as the `selftest` firmware (320 KB for
-code):
+Give the code 320 KB by changing this line in `firmware/build.rs`:
 
 ```rust
 println!("cargo:rustc-link-arg-bin=flight=-Tselftest_link.x");   // was -Tt4link.x
 ```
 
-The selftest firmware has run on the board with that layout. The flight firmware links with it, but hasn't been run
-that way.
+The `selftest` firmware already runs on the board this way. The flight firmware builds this way, but hasn't been tried
+on the board.

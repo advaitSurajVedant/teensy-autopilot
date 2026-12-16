@@ -42,9 +42,6 @@ sticks from a RadioMaster Pocket, runs the control loop at 100 Hz and logs to th
   running. Things to try: shorter wires, external pull-ups, 100 kHz instead of 400 kHz (`set i2c.hz 100000`, `save`,
   then reboot with the card in), and a logic analyzer on SDA and SCL. `rust/tools/flight_soak.py` counts the errors
   over a minute.
-- **The Rust flight firmware is close to its code size limit:** 189 KB of the 192 KB set aside for code. The Teensy
-  itself has plenty of memory left, so if a new feature doesn't fit,
-  [raise the limit](../rust/docs/ARCHITECTURE.md#memory). It's one line.
 - **Teensy uploads often fail on the first try.** The tools try three times. If it keeps waiting, press the button on
   the Teensy.
 - **The radio has two modes.** The Rust firmware needs the Pocket and receiver in MAVLink mode, and the C++ test bench
