@@ -41,8 +41,8 @@ HARDWARE = {
     "drivers/bno085": ("BNO085 IMU on the I2C bus; keep the board still", "imu"),
     "drivers/ms4525do": ("MS4525DO airspeed sensor on the I2C bus; pitot out of drafts", "airspeed"),
     "drivers/vl53l1x": ("VL53L1X on the I2C bus, XSHUT on pin 32; aim it at something 10 cm - 2 m away", "range"),
-    "drivers/gps": ("GPS on Serial1 (pins 0/1); no satellites needed", "gps"),
-    "drivers/radio": ("ELRS receiver on Serial2 (pins 7/8); transmitter on and bound", "radio"),
+    "drivers/gps": ("GPS on Serial2 (pins 7/8); no satellites needed", "gps"),
+    "drivers/radio": ("ELRS receiver on Serial1 (pins 0/1); transmitter on and bound", "radio"),
     "drivers/servo": (None, "pwm"),
     "platform/servo_pwm": ("output 1 (pin 2) pulses 1000 us: UNPLUG THE ESC OR TAKE THE PROPS OFF", "pwm"),
     "platform/clock": ("nothing", None),
@@ -251,9 +251,8 @@ def run_board(args) -> int:
     import benchlib  # noqa: E402  (needs pyserial)
 
     if not args.no_upload:
-        print("Building and uploading the selftest firmware with PlatformIO ...")
-        if subprocess.run(["pio", "run", "-e", "selftest", "-t", "upload"], cwd=ROOT).returncode:
-            raise SystemExit("Upload failed (press the Teensy's button if the loader is waiting).")
+        from firmware_upload import upload_firmware
+        upload_firmware("selftest")  # retries shared with bench.py and direct pio uploads
     port = benchlib.find_port(args.port)
     out = ROOT / "bench_results" / "selftest" / dt.datetime.now().strftime("%Y%m%d-%H%M%S")
     out.mkdir(parents=True, exist_ok=True)
@@ -305,4 +304,7 @@ def main():
 
 
 if __name__ == "__main__":
+    # Windows redirected stdout may be CP1252; a diagnostic containing e.g. ≈
+    # must not crash the runner before it saves the UTF-8 report.
+    sys.stdout.reconfigure(errors="backslashreplace")
     sys.exit(main() or 0)

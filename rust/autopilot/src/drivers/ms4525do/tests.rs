@@ -8,6 +8,9 @@ use crate::drivers::{I2cDevice, I2cDriver};
 use crate::testkit::prelude::*;
 
 crate::cases!("drivers/ms4525do":
+    changing_pressure_config_rezeros,
+    stale_and_fault_never_publish_or_calibrate,
+    type_b_and_temperature_endpoints,
     decode_and_airspeed,
     zeroes_at_startup,
     board_test_passes_on_a_fake_chip;
@@ -100,4 +103,52 @@ fn board_test_passes_on_a_fake_chip() -> TestResult {
         true
     })
     .run(reads_still_air)
+}
+
+fn changing_pressure_config_rezeros() -> TestResult {
+    let mut bus = FakeI2c::new(|_, _, r| {
+        r.copy_from_slice(&encode4525(8300, 768, 0)); true
+    });
+    let mut c = Ms4525Config { zero_samples: 2, ..Default::default() };
+    let mut air = Ms4525do::new();
+    air.configure(&c);
+    air.begin(ms(0));
+    for t in 0..100 { air.poll(&mut bus, ms(t)); }
+    ensure!(air.zeroed());
+    c.reverse = 1;
+    air.configure(&c);
+    ensure!(!air.zeroed(), "old zero offset has wrong sign after tube reversal");
+    ensure!(air.slot.take().is_none());
+    for t in 100..200 { air.poll(&mut bus, ms(t)); }
+    ensure!(air.zeroed());
+    ensure!(air.slot.latest().diff_pa.abs() < 0.01);
+    c.period_ms = 10;
+    air.configure(&c);
+    ensure!(air.zeroed(), "rate-only changes must preserve calibration");
+    Ok(())
+}
+
+fn stale_and_fault_never_publish_or_calibrate() -> TestResult {
+    for status in [1, 2, 3] {
+        let mut bus = FakeI2c::new(|_, _, r| {
+            r.copy_from_slice(&encode4525(8192, 768, status)); true
+        });
+        let mut air = Ms4525do::new();
+        air.configure(&Ms4525Config { zero_samples: 2, ..Default::default() });
+        air.begin(ms(0));
+        for t in 0..100 { air.poll(&mut bus, ms(t)); }
+        ensure!(!air.zeroed());
+        ensure!(air.slot.take().is_none());
+    }
+    Ok(())
+}
+
+fn type_b_and_temperature_endpoints() -> TestResult {
+    let c = Ms4525Config { output_type: 1, ..Default::default() };
+    ensure_near!(decode(encode4525(819, 0, 0), &c).1, -6894.757, 2.0);
+    let (_, pa, temp) = decode(encode4525(15564, 2047, 0), &c);
+    ensure_near!(pa, 6894.757, 2.0);
+    ensure_near!(temp, 150.0, 0.01);
+    ensure_near!(decode(encode4525(8192, 0, 0), &c).2, -50.0, 0.01);
+    Ok(())
 }

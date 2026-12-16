@@ -13,6 +13,7 @@ use super::devices::Requests;
 
 pub const HELP: &[&str] = &[
     "save  (write PARAMS.TXT)",
+    "sd start | stop | verify | status  (stop before removing card)",
     "arm | disarm  (needs sys.console_arm 1)",
     "state  (current flight state)",
     "i2c scan  (addresses that answer)",
@@ -58,6 +59,13 @@ impl Command {
         };
         let words: Vec<&str, 4> = args.iter().map(|a| a.as_str()).collect();
         match words.as_slice() {
+            ["sd", action @ ("start" | "stop" | "verify" | "status")] => {
+                let code = match *action { "start" => 1, "stop" => 2, "verify" => 3, _ => 4 };
+                if requests.lock(|r| {
+                    if r.sd_command.is_some() { false } else { r.sd_command = Some(code); true }
+                }) { console::ok(out, "SD request queued; wait for #sd_result"); }
+                else { console::error(out, "SD request busy"); }
+            }
             ["save"] => {
                 requests.lock(|r| r.save_params = true);
                 console::ok(out, "saving PARAMS.TXT");

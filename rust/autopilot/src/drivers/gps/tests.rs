@@ -7,6 +7,7 @@ use crate::testkit::prelude::*;
 crate::cases!("drivers/gps":
     nmea_parses_and_checks,
     epochs_and_baud_switching,
+    restart_changes_baud_using_the_current_link,
     without_satellites_still_publishes,
     board_test_passes_on_a_fake_module;
     on_board: module_sends_nmea,
@@ -14,6 +15,22 @@ crate::cases!("drivers/gps":
 
 const GGA: &str = "$GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,*47\r\n";
 const RMC: &str = "$GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W*6A\r\n";
+
+fn restart_changes_baud_using_the_current_link() -> TestResult {
+    let mut uart = FakeUart::new();
+    let mut gps = Gps::new();
+    gps.configure(&GpsConfig { baud_target: 57600, ..Default::default() });
+    gps.begin(&mut uart, ms(0));
+    gps.poll(&mut uart, ms(200));
+    ensure_eq!(uart.baud, 57600);
+    gps.configure(&GpsConfig::default());
+    gps.begin(&mut uart, ms(300));
+    ensure_eq!(uart.baud, 57600); // send the change command where the module listens
+    ensure!(uart.sent(b"$PMTK251,9600"));
+    gps.poll(&mut uart, ms(500));
+    ensure_eq!(uart.baud, 9600);
+    Ok(())
+}
 
 fn nmea_parses_and_checks() -> TestResult {
     let mut p = nmea::NmeaParser::default();
@@ -80,7 +97,7 @@ fn without_satellites_still_publishes() -> TestResult {
 
 // ---------------------------------------------------------------- on the board
 
-/// The real GPS module talks NMEA on Serial1 and the driver publishes samples.
+/// The real GPS module talks NMEA on Serial2 and the driver publishes samples.
 /// No satellites needed (indoors is fine): this checks the wiring and the baud.
 fn module_sends_nmea(board: &mut Board) -> TestResult {
     let mut gps = Gps::new();
@@ -93,7 +110,7 @@ fn module_sends_nmea(board: &mut Board) -> TestResult {
         samples >= 1 && gps.parser().sentences() >= 4
     });
     let p = gps.parser();
-    ensure!(p.sentences() > 0, "no NMEA: GPS TX -> pin 0, RX -> pin 1, 3.3 V, {} baud?", gps.current_baud());
+    ensure!(p.sentences() > 0, "no NMEA: GPS TX -> pin 7, RX -> pin 8, 3.3 V, {} baud?", gps.current_baud());
     ensure!(p.sentences() >= 4, "only {} NMEA sentences in 3 s", p.sentences());
     ensure!(samples >= 1, "{} sentences but no sample (no RMC sentence?)", p.sentences());
     ensure!(p.checksum_errors() <= 1, "{} bad checksums (noise on the line?)", p.checksum_errors());

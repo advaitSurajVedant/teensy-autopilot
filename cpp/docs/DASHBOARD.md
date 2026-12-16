@@ -4,7 +4,7 @@ This page answers: what the C++ `dashboard` firmware and the PC dashboard tool d
 
 Checked against the code on 2026-12-05.
 
-The dashboard is a bench tool. Its firmware reads every sensor and runs a radio link test. It has no control loop and drives no servo outputs. It is C++ only; the Rust version has no dashboard.
+The dashboard is a bench tool. Its firmware reads every sensor and runs a radio link test. It has no control loop and drives no servo outputs. It works with the C++ dashboard firmware only. The newer dashboard, which also shows the Rust flight firmware and the SD card, is in [`rust/tools`](../../rust/README.md#quick-start).
 
 ## Start it
 

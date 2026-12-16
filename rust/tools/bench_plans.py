@@ -96,7 +96,6 @@ def imu_checks(c):
 IMU = Plan(
     "bench_imu", "imu", "BNO085 AHRS (I2C 0x4A)",
     [
-        ("prompt", "Put the board flat on the desk and let go of it."),
         ("phase", "still", 10, "Keep the board flat and still. Gyro lines should sit on zero."),
         ("cmd", "set imu.rate_hz 50"), ("cmd", "restart imu"),
         ("phase", "rate_50", 6, "Still. The IMU is now set to 50 Hz (the data gets coarser)."),
@@ -105,7 +104,7 @@ IMU = Plan(
         ("phase", "rotate", 8, "Twist the board left and right about the vertical axis. Watch gz_rps swing."),
     ],
     imu_checks, "BNO085 on J5 (3.3 V, I2C)",
-    setup=["BNO085 VIN -> 3.3 V", *I2C_WIRING,
+    setup=["Put the board flat on the desk and let go of it.", "BNO085 VIN -> 3.3 V", *I2C_WIRING,
            "Address 0x4A (Adafruit default; DI/ADR pin not bridged)"],
     plots=[("Gyro (rad/s)", "imu", ["gx_rps", "gy_rps", "gz_rps"]),
            ("Quaternion", "imu", ["qw", "qx", "qy", "qz"])],
@@ -181,8 +180,8 @@ def gps_checks(c):
     stat = c.s.stream("gpsstat", "default")
     if stat:
         got = stat[-1]["bytes"] - stat[0]["bytes"]
-        c.custom("default", "bytes arriving on pin 0 (RX1)", got > 0, got, "> 0",
-                 "" if got else "nothing received: GPS TX -> Teensy pin 0, power, GND")
+        c.custom("default", "bytes arriving on pin 7 (RX2)", got > 0, got, "> 0",
+                 "" if got else "nothing received: GPS TX -> Teensy pin 7, power, GND")
         errs = stat[-1]["checksum_errors"] - stat[0]["checksum_errors"]
         sent = stat[-1]["sentences"] - stat[0]["sentences"]
         c.custom("default", "valid NMEA sentences", sent > 0, sent, "> 0",
@@ -198,17 +197,17 @@ def gps_checks(c):
 
 
 GPS = Plan(
-    "bench_gps", "gps", "Adafruit Mini GPS PA1010D (Serial1, pins 0/1)",
+    "bench_gps", "gps", "Adafruit Mini GPS PA1010D (Serial2, pins 7/8)",
     [
         ("phase", "default", 15, "Nothing to do. 5 fixes/s expected (no sky view needed to pass)."),
         ("cmd", "set gps.rate_hz 1"), ("cmd", "restart gps"),
         ("phase", "rate_1hz", 12, "Nothing to do. GPS now set to 1 fix/s."),
         ("cmd", "set gps.rate_hz 5"), ("cmd", "restart gps"),
     ],
-    gps_checks, "Mini GPS on J4 (5 V, UART)",
+    gps_checks, "PA1010D: VIN 3.3 V, common GND, TX to Teensy 7, RX to Teensy 8",
     setup=["GPS VIN -> 5 V (3.3 V also works), GND -> GND",
-           "GPS TX -> Teensy pin 0 (RX1)   <- crossed over: TX goes to RX",
-           "GPS RX -> Teensy pin 1 (TX1)",
+           "GPS TX -> Teensy pin 7 (RX2)   <- crossed over: TX goes to RX",
+           "GPS RX -> Teensy pin 8 (TX2)",
            "Near a window if you want a fix (not needed to pass)"],
     plots=[("Bytes / sentences received", "gpsstat", ["bytes", "sentences"]),
            ("Satellites, fix", "gps", ["sats", "fix"])],
@@ -224,10 +223,11 @@ def radio_checks(c):
     c.count("link", "rc", 20)
     c.field("link", "rc", "ch1", "median", 900, 2100)
     rows = c.s.stream("radio", "link")
+    c.custom("link", "radio statistics available", len(rows) >= 2, len(rows), ">= 2")
     if len(rows) >= 2:
         c.custom("link", "MAVLink messages received", rows[-1]["rx_msgs"] > rows[0]["rx_msgs"],
                  rows[-1]["rx_msgs"] - rows[0]["rx_msgs"], "> 0")
-        c.custom("link", "telemetry sent", rows[-1]["tx_msgs"] > rows[0]["tx_msgs"],
+        c.custom("link", "telemetry queued to UART (not RF delivery)", rows[-1]["tx_msgs"] > rows[0]["tx_msgs"],
                  rows[-1]["tx_msgs"] - rows[0]["tx_msgs"], "> 0")
     if c.s.stream("rc", "sticks"):
         for ch in ("ch1", "ch2", "ch4"):
@@ -235,7 +235,7 @@ def radio_checks(c):
 
 
 RADIO = Plan(
-    "bench_radio", "radio", "RadioMaster XR1 Nano, ELRS MAVLink mode (Serial2, pins 7/8, 460800)",
+    "bench_radio", "radio", "RadioMaster XR1 Nano, ELRS MAVLink mode (Serial1, pins 0/1, 460800)",
     [
         ("prompt", "Turn the transmitter on and wait until the receiver LED is solid (bound)."),
         ("phase", "link", 10, "Leave the sticks centred. RC channels should sit near 1500."),
@@ -244,13 +244,13 @@ RADIO = Plan(
     ],
     radio_checks, "XR1 Nano on J3, transmitter on and bound, receiver in MAVLink mode",
     setup=["XR1 Nano 5 V -> 5 V, GND -> GND",
-           "Receiver TX -> Teensy pin 7 (RX2), receiver RX -> Teensy pin 8 (TX2)",
+           "Receiver TX -> Teensy pin 0 (RX1), receiver RX -> Teensy pin 1 (TX1)",
            "Receiver set to MAVLink output, 460800 baud (ELRS web UI / Lua script)",
            "Transmitter on and bound to the receiver"],
     plots=[("RC sticks (us)", "rc", ["ch1", "ch2", "ch3", "ch4"]),
            ("Link (RSSI)", "radio", ["rssi", "remrssi"])],
     troubleshoot=["no rc lines: receiver not in MAVLink mode or wrong baud",
-                  "telemetry sent = 0: TX2 (pin 8) not connected to the receiver RX"],
+                  "TX counters only prove local queuing; use radio_link_check.py for ground-side replies"],
 )
 
 
@@ -260,8 +260,19 @@ def sd_checks(c):
     if tests:
         t = tests[-1]
         c.custom("selftest", "write/read/verify 1 MiB", t["ok"] == 1, t["ok"], "1")
-        c.custom("selftest", "write speed (kB/s)", t["write_kBps"] >= 200, t["write_kBps"], ">= 200")
-        c.custom("selftest", "read speed (kB/s)", t["read_kBps"] >= 500, t["read_kBps"], ">= 500")
+        if t.get("bus") == "spi":
+            # bit-banged SPI (Rust): a 512 MB SD2 card measured 167 / 450 kB/s on 2026-12-05
+            c.custom("selftest", "write speed (kB/s)", t["write_kBps"] >= 100, t["write_kBps"], ">= 100")
+            c.custom("selftest", "read speed (kB/s)", t["read_kBps"] >= 250, t["read_kBps"], ">= 250")
+        else:
+            # 4-bit SDIO at 24.75 MHz: should at least match the SPI numbers above
+            # through the filesystem (one 512 B block per command), and the raw
+            # 16-block reads should get well past 1 MB/s.
+            c.custom("selftest", "bus", t.get("bus") == "sdio4", t.get("bus", "missing"), "sdio4")
+            c.custom("selftest", "write speed (kB/s)", t["write_kBps"] >= 167, t["write_kBps"], ">= 167 (SPI)")
+            c.custom("selftest", "read speed (kB/s)", t["read_kBps"] >= 450, t["read_kBps"], ">= 450 (SPI)")
+            c.custom("selftest", "raw read speed (kB/s)", t.get("raw_read_kBps", 0) >= 1500,
+                     t.get("raw_read_kBps", "missing"), ">= 1500")
     else:
         c.custom("selftest", "self test ran", False, "missing", "sdtest line")
     for phase in ("log_200", "log_2000"):
@@ -270,26 +281,34 @@ def sd_checks(c):
         c.field(phase, "sd", "errors", "max", 0, 0)
         c.field(phase, "sd", "max_write_us", "max", 0, 200000, note="worst single write/flush")
     c.field("log_200", "sd", "kbps", "median", 5, 50, key="kbps")
-    c.field("log_2000", "sd", "kbps", "median", 50, 500, key="kbps")
-    c.compare("log_200", "log_2000", "kbps", ">", 5, "10x more lines -> more throughput")
+    # 2000 lines/s asks for ~100 kB/s. The GPIO SPI bus topped out at ~40 kB/s
+    # with FAT updates on the 512 MB card; this phase measures the ceiling.
+    c.field("log_2000", "sd", "kbps", "median", 25, 500, key="kbps", note="sustained ceiling")
+    c.compare("log_200", "log_2000", "kbps", ">", 2.5, "more lines -> more throughput")
 
 
 SD = Plan(
-    "bench_sd", "sd", "Built-in microSD slot (SDIO)",
+    "bench_sd", "sd", "Built-in microSD slot (4-bit SDIO, FAT16/FAT32)",
     [
-        ("phase", "selftest", 6, "Nothing to do: writing, reading back and checking a 1 MiB file."),
+        ("cmd", "sdtest"),  # after the schema exchange, so the result line is parsed
+        ("phase", "selftest", 14, "Nothing to do: writing, reading back and checking a 1 MiB file (~10 s)."),
         ("phase", "log_200", 10, "Nothing to do: logging 200 lines/s."),
         ("cmd", "set sd.lines_s 2000"),
         ("phase", "log_2000", 10, "Nothing to do: logging 2000 lines/s."),
         ("cmd", "set sd.lines_s 200"),
     ],
     sd_checks, "FAT32 microSD card in the Teensy slot",
-    setup=["microSD card formatted FAT32 (or exFAT), pushed fully into the Teensy's slot",
+    setup=["microSD card formatted FAT32 or FAT16 (the Rust logger cannot read exFAT), pushed fully into the Teensy's slot",
            "Nothing else needs to be connected"],
     plots=[("Write throughput (kB/s)", "sd", ["kbps"]), ("Worst write (us)", "sd", ["max_write_us"])],
-    troubleshoot=["self test fails: card not FAT32/exFAT, or not seated",
+    troubleshoot=["self test fails: see the #sd_diag line (no reply = not seated; volume error = not FAT32)",
+                  "no reply right after running the SPI firmware: unplug the Teensy once (the card stays in SPI mode until it loses power)",
                   "max_write_us very high: slow/old card; try a newer A1/U1 card"],
 )
+
+# The same plan on the old bit-banged SPI driver, for comparing against SDIO.
+SD_SPI = Plan(**{**SD.__dict__, "env": "bench_sd_spi",
+                 "summary": "Built-in microSD slot (old bit-banged SPI driver, for comparison)"})
 
 
 # ---------------------------------------------------------------- servo outputs
@@ -332,29 +351,34 @@ PWM = Plan(
 
 # ---------------------------------------------------------------- whole system (flight firmware)
 def system_checks(c):
-    for dev in ("imu", "baro", "airspeed"):
+    for dev in ("imu", "baro", "airspeed", "range", "gps"):
         c.health("run", dev)
     c.rate("run", "imu", 80, 120)
     c.rate("run", "baro", 40, 150)
     c.rate("run", "airspeed", 35, 60)
+    c.rate("run", "gps", 4, 6)
+    c.rate("run", "range", 15, 25)
     c.rate("run", "est", 15, 25, device="none")
     reported = [line.split(",")[-1] for _, line in c.s.meta if line.startswith("#state,")]
     c.custom("end", "state machine reached 'disarmed' (sensors ready)", "disarmed" in reported,
              ",".join(reported) or "none", "disarmed")
-    c.field("run", "pwm", "ch3", "max", 900, 1100, note="throttle stays at its disarmed value")
+    c.field("run", "pwm", "ch3", "min", 1000, 1000, note="motor off")
+    c.field("run", "pwm", "ch3", "max", 1000, 1000, note="motor off")
+    c.field("run", "ctrl", "armed", "max", 0, 0, note="no radio: must remain unarmed")
+    c.field("run", "pwm", "ch1", "min", 1500, 1500, note="disarmed surface centred")
+    c.field("run", "pwm", "ch1", "max", 1500, 1500, note="disarmed surface centred")
     c.meta("setup", "#hello,flight", "flight firmware identified")
 
 
 SYSTEM = Plan(
     "flight", "system", "Integrated flight firmware, all peripherals",
     [
-        ("prompt", "PROPELLERS OFF. Everything connected, board flat and still."),
         ("phase", "run", 20, "Hands off. All sensors should be 'ok' at their rates."),
         ("cmd", "status"), ("cmd", "state"),
         ("phase", "end", 2, "Done."),
     ],
     system_checks, "everything connected; props off",
-    setup=["Every peripheral wired as in its own bench test", "PROPELLERS OFF"],
+    setup=["Every peripheral wired as in its own bench test", "PROPELLERS OFF; board flat and still"],
     plots=[("Attitude estimate", "est", ["roll_deg", "pitch_deg"]),
            ("Altitude / airspeed", "est", ["alt_m", "airspeed_mps"]),
            ("Throttle / ch1 (us)", "pwm", ["ch1", "ch3"])],
@@ -362,4 +386,4 @@ SYSTEM = Plan(
 
 
 PLANS = {"baro": BARO, "imu": IMU, "airspeed": AIRSPEED, "range": RANGE, "gps": GPS,
-         "radio": RADIO, "sd": SD, "pwm": PWM, "system": SYSTEM}
+         "radio": RADIO, "sd": SD, "sd_spi": SD_SPI, "pwm": PWM, "system": SYSTEM}

@@ -11,8 +11,10 @@ use crate::drivers::DeviceInfo;
 use crate::testkit::prelude::*;
 
 crate::cases!("drivers/i2c":
+    recovery_releases_partial_transfer_and_bounds_stuck_clock,
     schedules_devices_and_counts_per_device,
     rejects_two_devices_on_one_address,
+    scan_does_not_read_sensor_payloads,
     board_test_passes_on_a_fake_bus;
     on_board: sensors_answer_on_the_bus,
 );
@@ -117,8 +119,7 @@ const EXPECTED: [(u8, &str); 3] = [(0x28, "airspeed"), (0x4A, "imu"), (0x77, "ba
 fn sensors_answer_on_the_bus(board: &mut Board) -> TestResult {
     let mut found: heapless::Vec<u8, 32> = heapless::Vec::new();
     for addr in 0x08..=0x77u8 {
-        let mut b = [0u8; 1];
-        if board.i2c.read(addr, &mut b).is_ok() {
+        if board.i2c.write(addr, &[]).is_ok() {
             let _ = found.push(addr);
         }
     }
@@ -131,4 +132,39 @@ fn sensors_answer_on_the_bus(board: &mut Board) -> TestResult {
 
 fn board_test_passes_on_a_fake_bus() -> TestResult {
     simulate(|addr, _, _| EXPECTED.iter().any(|(a, _)| *a == addr)).run(sensors_answer_on_the_bus)
+}
+
+fn scan_does_not_read_sensor_payloads() -> TestResult {
+    let mut bus: I2cManager<_, 0> = I2cManager::new(
+        FakeI2c::new(|addr, w, r| addr == 0x4A && w.is_empty() && r.is_empty()),
+        fake_clock,
+    );
+    ensure_eq!(bus.scan().as_slice(), &[0x4A]);
+    // The hardware-test scan must also avoid consuming an SHTP header or ADC byte.
+    simulate(|addr, w, r| {
+        EXPECTED.iter().any(|(a, _)| *a == addr) && w.is_empty() && r.is_empty()
+    }).run(sensors_answer_on_the_bus)
+}
+
+fn recovery_releases_partial_transfer_and_bounds_stuck_clock() -> TestResult {
+    struct Lines { scl: bool, sda: bool, pulses: u32, waits: u32, stuck: bool }
+    impl RecoveryLines for Lines {
+        fn scl(&mut self, high: bool) {
+            if high && !self.scl { self.pulses += 1; }
+            self.scl = high;
+        }
+        fn sda(&mut self, high: bool) { self.sda = high; }
+        fn levels(&self) -> (bool, bool) {
+            (self.scl && !self.stuck, self.sda && self.pulses >= 9)
+        }
+        fn delay(&mut self) { self.waits += 1; }
+    }
+    let mut lines = Lines { scl: true, sda: true, pulses: 0, waits: 0, stuck: false };
+    ensure!(clear_bus(&mut lines));
+    ensure_eq!(lines.pulses, 10); // nine recovery clocks and STOP
+    lines.stuck = true;
+    lines.waits = 0;
+    ensure!(!clear_bus(&mut lines));
+    ensure!(lines.waits <= 25, "unbounded clock stretch recovery");
+    Ok(())
 }

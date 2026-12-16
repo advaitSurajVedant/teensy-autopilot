@@ -1,4 +1,4 @@
-//! bench_radio: the ELRS receiver in MAVLink mode on Serial2, with telemetry.
+//! bench_radio: the ELRS receiver in MAVLink mode on Serial1, with telemetry.
 
 use crate::bench::{log_line, BenchTarget, Hw};
 use autopilot::core::params::Params;

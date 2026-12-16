@@ -2,7 +2,7 @@
 
 This page answers: which tasks run in the flight firmware, how often and at what priority, and through which mailboxes, queues and buffers they pass data.
 
-Checked against the code on 2026-12-05.
+Checked against the code on 2026-12-15.
 
 Both versions have the same six tasks with the same jobs. C++ runs them as FreeRTOS tasks. Rust runs them as RTIC 2 async tasks on interrupt priorities. In both, a higher number means more urgent.
 
@@ -42,15 +42,15 @@ Every task gets a static stack of 2048 `StackType_t` words. The `tasks` console 
 | Task | Priority | Runs | Owns and does |
 |---|---|---|---|
 | PIT interrupt | 5 | on each timer edge | servo pulse edges |
-| LPUART6 interrupt | 4 | every byte | GPS UART |
-| LPUART4 interrupt | 4 | every byte | radio UART |
+| LPUART4 interrupt | 4 | every byte | GPS UART |
+| LPUART6 interrupt | 4 | every byte | radio UART |
 | USB_OTG1 interrupt | 3 | on USB events | USB device |
 | control | 3 | every `1e6 / sys.loop_hz` µs, default 10000 µs | runs one control step, writes the servo pulses, logs `state`, `est`, `ctrl`, `pwm`. When late it counts `missed` and starts the next cycle at once. |
 | sensors | 2 | sleeps until the next I2C device is due | the I2C bus and its 4 devices, `i2c` lines at 1 Hz |
 | radio | 2 | every 2 ms | radio UART, telemetry, `rc`, `radio` and `uart` lines |
 | gps | 2 | every 10 ms | GPS UART, `gps` and `uart` lines |
-| console | 1 | every 5 ms | USB console, `health` lines and `#dropped` at 1 Hz, drains the USB buffer |
-| sd | 1 | every 20 ms | SD card: writes, flushes every 1 s, saves `PARAMS.TXT`, `sd` stats at 1 Hz |
+| console | 2 | every 5 ms | USB console, `health` lines and `#dropped` at 1 Hz, drains the USB buffer. Above `sd`, so a missing card can't freeze the console. |
+| sd | 1 | every 20 ms | SD card: writes, flushes every 1 s, saves `PARAMS.TXT`, `sd` stats at 1 Hz, the `sd start`, `stop`, `verify` and `status` commands |
 
 From: [flight.rs](../rust/firmware/src/bin/flight.rs), [control.rs](../rust/firmware/src/flight/tasks/control.rs), [sensors.rs](../rust/firmware/src/flight/tasks/sensors.rs), [radio.rs](../rust/firmware/src/flight/tasks/radio.rs), [gps.rs](../rust/firmware/src/flight/tasks/gps.rs), [console.rs](../rust/firmware/src/flight/tasks/console.rs), [sd.rs](../rust/firmware/src/flight/tasks/sd.rs), [flight/mod.rs](../rust/firmware/src/flight/mod.rs)
 
@@ -89,7 +89,7 @@ All shared resources are RTIC `#[shared]` fields. RTIC locks them with priority 
 | `events` | `Deque<Event, 8>` | 8 events | console, radio | control |
 | `vehicle` | `VehicleSnapshot` | 1 | control | radio, console |
 | `health` | `DeviceTable` | 6 devices | sensors, gps, radio | console, radio |
-| `requests` | `Requests`: restart bits, `save_params`, `i2c_scan` | flags | console | sensors, gps, radio, sd |
+| `requests` | `Requests`: restart bits, `save_params`, `sd_command`, `i2c_scan` | flags | console | sensors, gps, radio, sd |
 | `logs` | `LogRouter`: USB and SD byte queues | 16384 and 32768 bytes | every task | console drains USB, sd drains SD |
 | UART buffers | ring buffers per UART | 4096 bytes RX, 4096 bytes TX | interrupt and task | task and interrupt |
 
@@ -105,7 +105,7 @@ The control task moves at most 4 events per cycle from `events` into the step in
 | Control loop timing | ms ticks, `vTaskDelayUntil` | µs clock, `sleep_until` |
 | Late cycle | counted if more than 2 periods late | counted if any later than the deadline; the schedule restarts from now |
 | Sensor publish | I2C sensors only while the device is healthy; gps every cycle | always, with the health flag beside it |
-| Radio and GPS UART | `Serial1` and `Serial2` | LPUART4 and LPUART6 |
+| Radio and GPS UART | `Serial1` and `Serial2` | LPUART6 and LPUART4, the same pins |
 | Stack check | `tasks` command | none |
 
 From: [flight_main.cpp](../cpp/src/app/flight_main.cpp), [flight.rs](../rust/firmware/src/bin/flight.rs), [sensors.rs](../rust/firmware/src/flight/tasks/sensors.rs)

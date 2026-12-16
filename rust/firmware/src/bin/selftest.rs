@@ -22,7 +22,7 @@
 
 #[rtic::app(device = teensy4_bsp, peripherals = true, dispatchers = [KPP])]
 mod app {
-    use autopilot::core::LogOutput;
+    use autopilot::core::{LogLine, LogOutput};
     use autopilot::services::console::{self, Console, FirmwareInfo};
     use autopilot::testkit::runner::{self, Kinds};
     use autopilot::testkit::Board;
@@ -42,6 +42,33 @@ mod app {
         xshut: Output,
     }
 
+    /// Record the physical pad level as well as the requested reset state.
+    /// This distinguishes a pin/configuration fault from a missing I2C sensor.
+    struct ResetPin<'a>(&'a mut Output);
+    impl embedded_hal::digital::ErrorType for ResetPin<'_> {
+        type Error = core::convert::Infallible;
+    }
+    impl embedded_hal::digital::OutputPin for ResetPin<'_> {
+        fn set_low(&mut self) -> Result<(), Self::Error> {
+            self.0.clear();
+            self.report(false);
+            Ok(())
+        }
+        fn set_high(&mut self) -> Result<(), Self::Error> {
+            self.0.set();
+            self.report(true);
+            Ok(())
+        }
+    }
+    impl ResetPin<'_> {
+        fn report(&self, requested: bool) {
+            clock::delay_us(2); // allow the pad to settle before sampling PSR
+            let mut line = LogLine::start("#xshut", clock::now());
+            line.b(requested).b(self.0.is_pad_high());
+            usb::UsbLog.line(&mut line);
+        }
+    }
+
     #[shared]
     struct Shared {}
 
@@ -53,7 +80,7 @@ mod app {
     #[init]
     fn init(cx: init::Context) -> (Shared, Local) {
         let mut core = cx.core;
-        let b = board::init(400, 9600, 460_800);
+        let b = board::init(cx.device, 400, 9600, 460_800);
         Mono::start(core.SYST, teensy4_bsp::board::ARM_FREQUENCY);
         // The CPU's cycle counter: an independent clock for the clock tests.
         core.DCB.enable_trace();
@@ -78,12 +105,12 @@ mod app {
         usb::on_interrupt();
     }
 
-    #[task(binds = LPUART6, priority = 3)]
+    #[task(binds = LPUART4, priority = 3)]
     fn gps_irq(_: gps_irq::Context) {
         uart::on_interrupt(uart::Port::Gps);
     }
 
-    #[task(binds = LPUART4, priority = 3)]
+    #[task(binds = LPUART6, priority = 3)]
     fn radio_irq(_: radio_irq::Context) {
         uart::on_interrupt(uart::Port::Radio);
     }
@@ -118,15 +145,27 @@ mod app {
         let mut log = WaitingLog;
 
         // One I2C transfer on the real bus, in the shape the tests use.
+        let mut reported_i2c_errors = 0;
         let mut transfer = |addr: u8, w: &[u8], r: &mut [u8]| -> bool {
-            match (w.is_empty(), r.is_empty()) {
+            let result = match (w.is_empty(), r.is_empty()) {
                 (_, true) => i2c.write(addr, w),
                 (true, false) => i2c.read(addr, r),
                 (false, false) => i2c.write_read(addr, w, r),
+            };
+            if let Err(status) = result {
+                // Preserve the controller's diagnosis; Board's fake-compatible
+                // bus adapter otherwise only exposes a boolean NACK.
+                if reported_i2c_errors < 5 {
+                    let mut line = LogLine::start("#i2c_error", clock::now());
+                    line.u(addr as u32).u(status.bits());
+                    usb::UsbLog.line(&mut line);
+                    reported_i2c_errors += 1;
+                }
             }
-            .is_ok()
+            result.is_ok()
         };
-        let mut board = Board::new(&mut transfer, gps, radio, xshut, clock::now);
+        let mut reset = ResetPin(xshut);
+        let mut board = Board::new(&mut transfer, gps, radio, &mut reset, &clock::now);
         let parts = [autopilot::ALL_TESTS, firmware::FIRMWARE_TESTS];
 
         Mono::delay(1500.millis()).await; // let the PC open the port

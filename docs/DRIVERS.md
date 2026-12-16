@@ -2,20 +2,20 @@
 
 This page answers: how each device is wired, started, read and recovered, and what the radio sends and accepts.
 
-Checked against the code on 2026-12-05.
+Checked against the code on 2026-12-15.
 
 ## Wiring
 
-The two versions put the GPS and the radio on different UARTs. The same board wiring cannot run both versions without swapping the two cables.
+Both versions use the same pins, so one board runs either firmware. The schematic and the power connections are in [WIRING.md](WIRING.md).
 
-| Device | C++ | Rust |
+| Device | Port | Pins |
 |---|---|---|
-| GPS, PA1010D | `Serial2`, RX pin 7, TX pin 8 | `Serial1` = LPUART6, RX pin 0, TX pin 1 |
-| ELRS radio, MAVLink | `Serial1`, RX pin 0, TX pin 1 | `Serial2` = LPUART4, RX pin 7, TX pin 8 |
-| I2C sensors | `Wire`, SDA 18, SCL 19 | LPI2C1, SDA 18, SCL 19 |
-| VL53L1X XSHUT | pin 32 | pin 32 |
-| Servo outputs 1 to 12 | pins 2, 3, 4, 5, 6, 15, 22, 23, 28, 29, 36, 37 | same |
-| microSD | built-in slot, SDIO | built-in slot, pins 42 to 47 driven as bit-banged SPI |
+| I2C sensors | `Wire` in C++, LPI2C1 in Rust | SDA 18, SCL 19 |
+| VL53L1X XSHUT | GPIO | 32 |
+| GPS, PA1010D | `Serial2`, LPUART4 | RX 7, TX 8 |
+| ELRS radio, MAVLink | `Serial1`, LPUART6 | RX 0, TX 1 |
+| Servo outputs 1 to 12 | GPIO | 2, 3, 4, 5, 6, 15, 22, 23, 28, 29, 36, 37 |
+| microSD | built-in slot, 4-bit SDIO | 42 to 47, not on the headers |
 
 From: [board_pins.h](../cpp/src/config/board_pins.h), [flight_main.cpp](../cpp/src/app/flight_main.cpp), [board.rs](../rust/firmware/src/board.rs)
 
@@ -53,17 +53,18 @@ The IMU is the AHRS: attitude and heading reference system. It fuses its own sen
 | Step | C++ | Rust |
 |---|---|---|
 | Library | Adafruit BNO08x | own SHTP code |
-| Start | probe the address, close any open session, open, disable the unused rotation report, enable the chosen rotation report and calibrated gyro at `1e6 / imu.rate_hz` µs | soft reset on SHTP channel 1, wait 300 ms, drain, send set-feature 0xFD on channel 2 for the rotation report (0x05, or 0x08 for game rotation) and gyro (0x02) |
+| Start | probe the address, close any open session, open, disable the unused rotation report, enable the chosen rotation report and calibrated gyro at `1e6 / imu.rate_hz` µs | soft reset on SHTP channel 1, wait 300 ms, drain, turn the unused rotation report off, then send set-feature 0xFD on channel 2 for the rotation report (0x05, or 0x08 for game rotation) and gyro (0x02) |
 | Start time | blocks the sensors task for a few hundred ms | steps run from the poll, no blocking wait |
 | Failed start | fault, retry after 1 s | fault, retry after 1 s |
-| Read | up to 8 events per poll | 4-byte header, then the packet, at most 252 bytes. Poll every `max(interval / 4, 1 ms)`. |
+| Read | up to 8 events per poll | 4-byte header, then the packet in 28-byte chunks. Packets over 252 bytes, like the 276-byte one at boot, are read to the end and skipped. Poll every `max(interval / 4, 1 ms)`. |
 | Units | from the library | quaternion Q14, gyro Q9 |
 | Sample | one per rotation report, with the latest gyro values | same |
 | Check | a quaternion whose squared norm is outside 0.81..1.21 is an error | same; 10 such errors in a row cause a reset |
 | Accuracy | status bits & 3 | same |
 | Sensor reset seen | enable the reports again | configure again |
 | Silent for `imu.timeout_ms` | start again | reset |
-| Unused rotation report | disabled | not disabled |
+| Unused rotation report | disabled | disabled, and samples from it are ignored |
+| Console `restart imu` | start again | soft reset, then configure |
 
 From: [bno085.cpp](../cpp/src/drivers/bno085/bno085.cpp), [bno085/mod.rs](../rust/autopilot/src/drivers/bno085/mod.rs), [shtp.rs](../rust/autopilot/src/drivers/bno085/shtp.rs)
 
@@ -112,7 +113,7 @@ C++ stores the measured zero in `air.zero_pa`. Rust keeps it inside the driver.
 | Step | C++ | Rust |
 |---|---|---|
 | Library | Pololu VL53L1X | VL53L1X ULD crate |
-| Start | XSHUT low 10 ms, wait 5 ms, init with a 50 ms I2C timeout | XSHUT low 10 ms, check boot every 2 ms for up to 100 ms |
+| Start | XSHUT low 10 ms, wait 5 ms, init with a 50 ms I2C timeout | XSHUT low 10 ms, wait 5 ms, check boot every 2 ms for up to 100 ms, then wait up to 500 ms for calibration |
 | `range.mode` | 0 Short, 1 Medium, 2 Long | 0 Short, 1 and 2 Long |
 | Timing | budget `range.budget_ms`, `startContinuous(max(period, budget))` | budget and inter-measurement period |
 | Read | when data is ready | checks every 5 ms |
@@ -136,7 +137,7 @@ From: [vl53l1x.cpp](../cpp/src/drivers/vl53l1x/vl53l1x.cpp), [vl53l1x/mod.rs](..
 
 From: [gps_nmea.cpp](../cpp/src/drivers/gps/gps_nmea.cpp), [nmea_parser.cpp](../cpp/src/drivers/gps/nmea_parser.cpp), [gps/mod.rs](../rust/autopilot/src/drivers/gps/mod.rs), [nmea.rs](../rust/autopilot/src/drivers/gps/nmea.rs)
 
-On restart, C++ keeps talking at the module's current baud. Rust starts again from 9600 baud.
+On restart, both versions keep talking at the module's current baud.
 
 ## Radio, ELRS receiver, MAVLink v2 over UART
 
@@ -146,7 +147,7 @@ Messages accepted:
 
 | Message | Action |
 |---|---|
-| `RC_CHANNELS_OVERRIDE` | any target id is accepted. Channels 1 to 4 must be 800 to 2200 µs, else it is an error; 50 in a row set the radio to fault. Channels 5 to 8 outside that range keep their previous value. |
+| `RC_CHANNELS_OVERRIDE` | C++ accepts any target id. Rust accepts only `radio.sysid` or 0, so the ELRS "Target SysID" setting has to match. Channels 1 to 4 must be 800 to 2200 µs, else it is an error; 50 in a row set the radio to fault. Channels 5 to 8 outside that range keep their previous value. |
 | `RADIO_STATUS` | stores `rssi` and `remrssi`, and marks the radio healthy even without sticks |
 | `HEARTBEAT` from a ground station | `gcs_seen` = 1 for 3 s |
 | `PARAM_REQUEST_LIST` | if the target system matches, sends every parameter as `PARAM_VALUE`, 10 per s |
@@ -177,7 +178,7 @@ A message is dropped and counted in `tx_drops` when the UART transmit buffer has
 | Item | C++ | Rust |
 |---|---|---|
 | MAVLink code | the generated C library | own parser and encoder |
-| Frames accepted | as the library parses them | v1 and v2; unknown message ids are dropped |
+| Frames accepted | as the library parses them | v1 and v2. Unknown message ids and signed frames are dropped; there is no signing key to check them with. |
 | Frames sent | v2 from the library | v2, with trailing zero bytes of the payload trimmed |
 | `rx_drops` | the library's `packet_rx_drop_count` | CRC errors |
 | RC health bit in `SYS_STATUS` | set if RC was ever received | set if RC arrived in the last 1 s |
@@ -189,14 +190,16 @@ From: [mavlink_radio.cpp](../cpp/src/drivers/radio/mavlink_radio.cpp), [mavlink_
 
 | Item | C++ | Rust |
 |---|---|---|
-| Interface | SDIO, `SD.begin(BUILTIN_SDCARD)` | bit-banged SPI on pins 42 to 47, `embedded-sdmmc` |
-| File | new `LOGnnnn.CSV` per boot | same |
-| Writes | as lines arrive | in 2048-byte chunks |
+| Interface | 4-bit SDIO, `SD.begin(BUILTIN_SDCARD)` | 4-bit SDIO at 24.75 MHz, own driver, with `embedded-sdmmc` for the files. The older bit-banged SPI driver is still there behind `--features sd-spi`. |
+| Card format | whatever SdFat reads | FAT16 or FAT32. exFAT doesn't mount. |
+| File | new `LOGnnnn.CSV` per boot | same, and a new one on `sd start` |
+| Writes | as lines arrive | collected into 2048 bytes, then written one 512-byte block at a time |
 | Flush | every 1000 ms | every 1 s |
 | Retry after failure | every 5 s | every 5 s |
 | `kbps` in the `sd` line | bytes per ms, which is kB/s | same |
+| Console | none | `sd start`, `sd stop`, `sd verify`, `sd status`. Stop before taking the card out. |
 
-From: [sd_logger.cpp](../cpp/src/services/sd_logger.cpp), [sd.rs](../rust/firmware/src/platform/sd.rs), [flight_main.cpp](../cpp/src/app/flight_main.cpp), [sd task](../rust/firmware/src/flight/tasks/sd.rs)
+From: [sd_logger.cpp](../cpp/src/services/sd_logger.cpp), [sd.rs](../rust/firmware/src/platform/sd.rs), [sdio/mod.rs](../rust/autopilot/src/drivers/sdio/mod.rs), [commands.rs](../rust/firmware/src/flight/commands.rs), [flight_main.cpp](../cpp/src/app/flight_main.cpp), [sd task](../rust/firmware/src/flight/tasks/sd.rs)
 
 ## Servo outputs
 

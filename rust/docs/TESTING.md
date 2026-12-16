@@ -40,7 +40,7 @@ against the real hardware: the sensor answers, its numbers make sense, the timin
 | drivers/bno085 | `gives_a_unit_quaternion` | BNO085, board still |
 | drivers/ms4525do | `reads_still_air` | MS4525DO, pitot out of drafts |
 | drivers/vl53l1x | `measures_a_distance` | VL53L1X + XSHUT, something 10 cm - 2 m away |
-| drivers/gps | `module_sends_nmea` | GPS on Serial1 (no satellites needed) |
+| drivers/gps | `module_sends_nmea` | GPS on Serial2 (no satellites needed) |
 | drivers/radio | `receives_rc_from_the_transmitter` | ELRS receiver, transmitter bound |
 | platform/clock | 3 tests: µs clock vs CPU cycles, delays | nothing |
 | platform/servo_pwm | `pulses_have_the_right_width_and_rate` | **nothing on output 1: unplug the ESC** |
@@ -160,6 +160,12 @@ Firmware-only parts (hardware glue in `firmware/src/platform/`) only have on_boa
 `firmware/src/bin/selftest.rs`), asks it which tests match, shows what hardware they need,
 sends `run <filter>` and prints each result as it arrives:
 
+All upload paths (including direct PlatformIO and `tools/bench.py`) try the loader
+up to three times, waiting three seconds between failures. Each loader attempt
+times out after 30 seconds; if all three wait for the board, press its program
+button. A successful upload still needs a serial `#hello,selftest,...` response
+to prove that the application booted.
+
 ```
 PASS  control/pid          p_i_d_terms                                           0.01 ms
 FAIL  drivers/ms5611       reads_room_pressure                          [board]  500.12 ms
@@ -188,3 +194,27 @@ The selftest firmware's console can also be used by hand (any serial monitor, 11
   python tools/test.py control --board --no-upload --port /dev/pts/N
   ```
 - `tools/sim_pty.py` + `examples/sim_bench_baro.rs` do the same for the bench tool.
+
+## Hardware bring-up findings
+
+Bugs that only showed up on the real board, between 2026-11-29 and 2026-12-06. If something similar comes
+back, start here.
+
+| What happened | Why | What fixed it |
+|---|---|---|
+| The board panicked before USB started | RTIC already owns the peripherals, and the board setup took them a second time | pass `cx.device` into the board setup |
+| The PC saw the USB device but no data went through | the USB endpoints need `bus.configure()` once the device is configured | done in `platform/usb.rs`. After an upload, check for the `#hello` line, not just the COM port |
+| Time ran 24 times too slow | the BSP sets PERCLK to 1 MHz, not 24 MHz | the clock divider comes from `PERCLK_FREQUENCY`. The clock tests compare it with the CPU's cycle counter |
+| Servo pulses were 17 µs too long | each edge was timed from the last one, so interrupt time added up | edges use absolute deadlines |
+| Scanning the bus upset the sensors | the scan read a byte, which uses up a sensor's packet | the scan only sends the address |
+| The IMU sent a few samples, then bus errors | the BNO085 is [known to be picky](https://learn.adafruit.com/i2c-addresses/troublesome-chips) about I2C timing on this chip | the same clock, timing, filters and pull-ups as Arduino's `Wire`. These went in together, so it isn't known which one mattered most |
+| The IMU lost its place at boot | its first packet is 276 bytes, longer than the buffer | packets are read in 28-byte pieces, and long ones are read to the end |
+| The whole I2C bus was stuck after an upload | the upload reset the Teensy in the middle of a transfer, and a sensor kept holding SDA low | at startup the firmware clocks SCL up to nine times and sends a STOP |
+| The rangefinder never answered, or hung | it was probed too soon after reset, its library misread the boot status, and calibration waited forever | wait 5 ms, check only bit 0 of the status, give calibration 500 ms |
+| The GPS went silent after a baud change and restart | the driver assumed 9600 baud, but the module keeps its speed | a restart keeps the current baud |
+| The UART overrun count grew with every byte | `imxrt-hal` 0.6.1 mixes FIFO bits into the status | the driver reads the status register directly |
+| The SD card never started in SPI mode | chip select went high between the bytes of one command | fixed, then replaced by SDIO. After any SPI-mode firmware, unplug the Teensy once or SDIO won't see the card |
+| A missing SD card froze the console for tens of seconds | both tasks had the same priority | the card gets two seconds to start, and the console runs above the SD task |
+
+`--auto` bench runs skip the steps that need a person (placing a target, turning the board), so a skipped step
+isn't a pass.

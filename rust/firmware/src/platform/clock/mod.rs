@@ -1,10 +1,13 @@
-//! Time base: GPT2 counting microseconds (24 MHz / 24), extended to 64 bits.
+//! Time base: GPT2 counting microseconds (BSP PERCLK / divider), extended to 64 bits.
 //! [`now()`] is the autopilot's `Instant` (µs since boot, never wraps).
+//! The BSP already divides the 24 MHz crystal down to 1 MHz for PERCLK;
+//! dividing by 24 again makes every reported duration 24 times too short.
 
 use autopilot::core::Instant;
 use core::cell::RefCell;
 use cortex_m::interrupt::Mutex;
 use teensy4_bsp::hal::gpt::{ClockSource, Gpt, Mode};
+use teensy4_bsp::board::PERCLK_FREQUENCY;
 
 struct Clock {
     gpt: Gpt,
@@ -16,8 +19,9 @@ static CLOCK: Mutex<RefCell<Option<Clock>>> = Mutex::new(RefCell::new(None));
 
 pub fn start(mut gpt: Gpt) {
     gpt.disable();
-    gpt.set_clock_source(ClockSource::PeripheralClock); // 24 MHz on the Teensy 4 BSP
-    gpt.set_divider(24); // 1 MHz
+    gpt.set_clock_source(ClockSource::PeripheralClock);
+    const _: () = assert!(PERCLK_FREQUENCY % 1_000_000 == 0);
+    gpt.set_divider(PERCLK_FREQUENCY / 1_000_000);
     gpt.set_mode(Mode::FreeRunning);
     gpt.set_reset_on_enable(true);
     gpt.enable();

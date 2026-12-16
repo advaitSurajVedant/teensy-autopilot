@@ -1,4 +1,4 @@
-//! bench_gps: the PA1010D on Serial1, plus raw-byte diagnostics.
+//! bench_gps: the PA1010D on Serial2, plus raw-byte diagnostics.
 
 use crate::bench::{log_line, BenchTarget, Hw};
 use autopilot::core::params::Params;
@@ -52,7 +52,7 @@ impl BenchTarget for Target {
                 .u(self.dev.current_baud());
             log_line(log, Some(l), logging);
             // What the wire carries: readable NMEA = wiring OK, garbage = wrong
-            // baud, nothing = no signal on pin 0 (check GPS TX -> RX1, power).
+            // baud, nothing = no signal on pin 7 (check GPS TX -> RX2, power).
             let mut raw = LogLine::start("#gpsraw", now);
             raw.s(&p.recent());
             log_line(log, Some(raw), logging);

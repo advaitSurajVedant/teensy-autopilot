@@ -35,6 +35,7 @@ pub struct Target {
     stats: Periodic,
     lines: Periodic,
     counter: u32,
+    active: bool,
 }
 impl Target {
     pub fn params_ref(&self) -> &dyn Params {
@@ -43,8 +44,16 @@ impl Target {
     fn self_test(&mut self, now: Instant, log: &mut dyn LogOutput) {
         let Some(sd) = self.sd.as_mut() else { return };
         let (ok, w, r) = sd.self_test(self.cfg.test_kb as u32 * 1024);
+        log.write_str("#sd_diag,");
+        log.write_str(&sd.diagnostic);
+        log.write_str("\n");
+        // Raw multi-block read off the card, no filesystem: the bus ceiling.
+        #[cfg(not(feature = "sd-spi"))]
+        let raw = sd.raw_read_kbps(self.cfg.test_kb as u32).unwrap_or(0.0);
+        #[cfg(feature = "sd-spi")]
+        let raw = 0.0;
         let mut l = LogLine::start("sdtest", now);
-        l.b(ok).u(self.cfg.test_kb as u32).f(w, 1).f(r, 1);
+        l.b(ok).u(self.cfg.test_kb as u32).f(w, 1).f(r, 1).f(raw, 1).s(sd.bus());
         log.line(&mut l);
         if ok {
             self.health.sample_ok(now);
@@ -58,7 +67,7 @@ impl BenchTarget for Target {
     const DEVICE: &'static str = "sd";
     fn schemas(&self) -> &'static [(&'static str, &'static str)] {
         &[
-            ("sdtest", "ok,kib,write_kBps,read_kBps"),
+            ("sdtest", "ok,kib,write_kBps,read_kBps,raw_read_kBps,bus"),
             (SdStats::STREAM, SdStats::FIELDS),
         ]
     }
@@ -69,7 +78,7 @@ impl BenchTarget for Target {
         self.health
     }
     fn help(&self) -> &'static [&'static str] {
-        &["sdtest  (write/read/verify a test file)"]
+        &["sdtest  (write/read/verify a test file, then a raw read speed test)", "sd start | stop | verify | status"]
     }
     fn begin(&mut self, hw: &mut Hw, now: Instant, log: &mut dyn LogOutput) {
         if self.sd.is_none() {
@@ -77,6 +86,7 @@ impl BenchTarget for Target {
                 self.sd = Some(SdLogger::new(pins));
             }
         }
+        self.active = true;
         self.health.starting(now);
         self.self_test(now, log);
         if let Some(sd) = self.sd.as_mut() {
@@ -94,7 +104,7 @@ impl BenchTarget for Target {
             .set_period(Duration::from_hz(self.cfg.lines_per_s.min(1000)));
         // The bench loop runs every ms, so above 1000 lines/s write several per tick.
         let per_tick = (self.cfg.lines_per_s / 1000).max(1);
-        if self.lines.ready(now) {
+        if self.active && self.cfg.lines_per_s > 0 && self.lines.ready(now) {
             for _ in 0..per_tick {
                 self.counter += 1;
                 let mut l = LogLine::start("synthetic", now);
@@ -126,6 +136,25 @@ impl BenchTarget for Target {
     ) -> bool {
         if args.first() == Some(&"sdtest") {
             self.self_test(now, out);
+            return true;
+        }
+        if args.first() == Some(&"sd") {
+            let Some(sd) = self.sd.as_mut() else { return true; };
+            let mut line = LogLine::start("#sd_result", now);
+            match args.get(1).copied() {
+                Some("stop") => { self.active = false; line.s("stop").b(sd.stop()).s(sd.file_name()); }
+                Some("start") => {
+                    let ok = if self.active && sd.ok() { true } else { sd.begin() };
+                    self.active = true; line.s("start").b(ok).s(sd.file_name());
+                }
+                Some("verify") => {
+                    let (ok, bytes) = if self.active { (false, 0) } else { sd.verify() };
+                    line.s("verify").b(ok).u(bytes).s(sd.file_name());
+                }
+                Some("status") => { line.s("status").b(sd.ok()).s(sd.file_name()).b(self.active); }
+                _ => { out.write_str("#error,usage: sd start|stop|verify|status\n"); return true; }
+            }
+            out.line(&mut line);
             return true;
         }
         false

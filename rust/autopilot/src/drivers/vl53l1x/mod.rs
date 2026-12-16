@@ -2,10 +2,12 @@
 //! crate). The driver owns the XSHUT pin: begin() holds it low, releases it, waits
 //! for boot and configures continuous ranging, all without blocking. Every
 //! finished measurement is logged; only valid ones (status 0) count as good samples.
+//! ULD's blocking init is split into configuration, a polled calibration with a
+//! 500 ms deadline, and final setup. A stuck sensor cannot monopolize the bus.
 
 use embedded_hal::digital::OutputPin;
 use embedded_hal::i2c::I2c;
-use vl53l1x_uld::{DistanceMode, IOVoltage, VL53L1X};
+use vl53l1x_uld::{DistanceMode, VL53L1X};
 
 use crate::core::{Duration, Health, Instant};
 use crate::drivers::{I2cDevice, I2cDriver, Slot};
@@ -31,7 +33,7 @@ impl Default for Vl53l1xConfig {
     }
 }
 crate::impl_params!(Vl53l1xConfig {
-    distance_mode: Int "range.mode" [0, 2] RESTART "0 short, 1 medium, 2 long",
+    distance_mode: Int "range.mode" [0, 2] RESTART "0 short, 1/2 long (ULD)",
     budget_ms: Int "range.budget_ms" [20, 500] RESTART "timing budget",
     period_ms: Int "range.period_ms" [20, 1000] RESTART "measurement period",
 });
@@ -58,8 +60,11 @@ impl<B: I2c> embedded_hal_02::blocking::i2c::WriteRead for Eh02<'_, B> {
 }
 
 const RESET_HOLD: Duration = Duration::from_ms(10);
+// Match the working Pololu initialization: allow boot before probing I2C.
+const BOOT_SETTLE: Duration = Duration::from_ms(5);
 const BOOT_TIMEOUT: Duration = Duration::from_ms(100);
 const BOOT_CHECK: Duration = Duration::from_ms(2);
+const CALIBRATION_TIMEOUT: Duration = Duration::from_ms(500);
 const RETRY: Duration = Duration::from_ms(1000);
 /// How often to ask "is a measurement ready?" while ranging.
 const DATA_CHECK: Duration = Duration::from_ms(5);
@@ -69,6 +74,7 @@ const DEFAULT_ADDRESS: u8 = 0x29;
 enum Step {
     HoldReset,
     Boot,
+    Calibrating,
     Ranging,
 }
 
@@ -83,6 +89,7 @@ pub struct Vl53l1x<P> {
     last_data: Instant,
     invalid: u32,
     address: u8,
+    last_boot_status: Option<u8>,
 }
 
 crate::sensor_device_info!(Vl53l1x<P>, "range", RangeSample, 500; P);
@@ -100,12 +107,17 @@ impl<P: OutputPin> Vl53l1x<P> {
             last_data: Instant::ZERO,
             invalid: 0,
             address: DEFAULT_ADDRESS,
+            last_boot_status: None,
         }
     }
 
     /// Stores the config; applies at the next `begin()`.
     pub fn configure(&mut self, config: &Vl53l1xConfig) {
         self.config = *config;
+    }
+
+    pub fn last_boot_status(&self) -> Option<u8> {
+        self.last_boot_status
     }
 
     pub fn invalid_readings(&self) -> u32 {
@@ -119,6 +131,19 @@ impl<P: OutputPin> Vl53l1x<P> {
         self.next = now + RESET_HOLD;
     }
 
+    fn start_calibration<B: I2c>(&mut self, bus: &mut B) -> bool {
+        // ULD 2.0.1 init() busy-waits forever for data-ready. Reproduce its
+        // documented register sequence, but poll calibration in our state machine.
+        let mut dev = VL53L1X::new(Eh02(bus), DEFAULT_ADDRESS);
+        for (reg, value) in [(0x002Du16, 0), (0x002F, 1), (0x002E, 1)] {
+            if dev.write_bytes(reg.to_be_bytes(), &[value]).is_err() { return false; }
+        }
+        for (reg, value) in (0x30u16..0x88).zip(VL53L1X::<Eh02<B>>::DEFAULT_CONFIG) {
+            if dev.write_bytes(reg.to_be_bytes(), &[value]).is_err() { return false; }
+        }
+        dev.start_ranging().is_ok()
+    }
+
     fn setup<B: I2c>(&mut self, bus: &mut B) -> bool {
         let c = self.config;
         let mut dev = VL53L1X::new(Eh02(bus), DEFAULT_ADDRESS);
@@ -128,7 +153,10 @@ impl<P: OutputPin> Vl53l1x<P> {
             DistanceMode::Long
         };
         let period = c.period_ms.max(c.budget_ms) as u32;
-        let ok = dev.init(IOVoltage::Volt2_8).is_ok()
+        let ok = dev.clear_interrupt().is_ok()
+            && dev.stop_ranging().is_ok()
+            && dev.write_bytes([0x00, 0x08], &[0x09]).is_ok()
+            && dev.write_bytes([0x00, 0x0B], &[0]).is_ok()
             && dev.set_distance_mode(mode).is_ok()
             && dev.set_timing_budget_ms(c.budget_ms as u16).is_ok()
             && dev.set_inter_measurement_period_ms(period as u16).is_ok();
@@ -151,16 +179,35 @@ impl<P: OutputPin> Vl53l1x<P> {
                 let _ = self.xshut.set_high(); // release reset
                 self.step = Step::Boot;
                 self.boot_started = now;
+                self.next = now + BOOT_SETTLE;
             }
             Step::Boot => {
-                let booted = VL53L1X::new(Eh02(bus), DEFAULT_ADDRESS)
-                    .is_booted()
-                    .unwrap_or(false);
-                if booted && self.setup(bus) {
-                    self.step = Step::Ranging;
-                    self.last_data = now;
+                // Pololu/ST tests bit 0, not equality with 1. ULD 2.0.1's
+                // is_booted() rejects a ready sensor if other status bits are set.
+                let mut status = [0u8];
+                let read = VL53L1X::new(Eh02(bus), DEFAULT_ADDRESS)
+                    .read_bytes([0x00, 0xE5], &mut status);
+                self.last_boot_status = read.is_ok().then_some(status[0]);
+                let booted = read.is_ok() && status[0] & 1 != 0;
+                if booted && self.start_calibration(bus) {
+                    self.step = Step::Calibrating;
+                    self.boot_started = now;
+                    self.next = now + DATA_CHECK;
                 } else if !booted && now - self.boot_started < BOOT_TIMEOUT {
                     self.next = now + BOOT_CHECK;
+                } else {
+                    self.health.fault();
+                    self.hold_in_reset(now);
+                    self.next = now + RETRY;
+                }
+            }
+            Step::Calibrating => {
+                let ready = VL53L1X::new(Eh02(bus), DEFAULT_ADDRESS).is_data_ready();
+                if matches!(ready, Ok(true)) && self.setup(bus) {
+                    self.step = Step::Ranging;
+                    self.last_data = now;
+                } else if matches!(ready, Ok(false)) && now - self.boot_started < CALIBRATION_TIMEOUT {
+                    self.next = now + DATA_CHECK;
                 } else {
                     self.health.fault();
                     self.hold_in_reset(now);

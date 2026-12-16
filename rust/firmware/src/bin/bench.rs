@@ -48,7 +48,7 @@ mod app {
 
     #[init]
     fn init(cx: init::Context) -> (Shared, Local) {
-        let b = board::init(400, 9600, 460_800);
+        let b = board::init(cx.device, 400, 9600, 460_800);
         Mono::start(cx.core.SYST, teensy4_bsp::board::ARM_FREQUENCY);
         usb::install(usb::UsbSerial::new(b.usb));
         let gps = uart::install(uart::Port::Gps, b.gps_uart);
@@ -77,12 +77,12 @@ mod app {
         usb::on_interrupt();
     }
 
-    #[task(binds = LPUART6, priority = 3)]
+    #[task(binds = LPUART4, priority = 3)]
     fn gps_irq(_: gps_irq::Context) {
         uart::on_interrupt(uart::Port::Gps);
     }
 
-    #[task(binds = LPUART4, priority = 3)]
+    #[task(binds = LPUART6, priority = 3)]
     fn radio_irq(_: radio_irq::Context) {
         uart::on_interrupt(uart::Port::Radio);
     }

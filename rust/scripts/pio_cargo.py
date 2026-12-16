@@ -49,6 +49,12 @@ def cargo_program(env):
     prog = env.Command("$BUILD_DIR/${PROGNAME}.elf", [], env.VerboseAction(build, "cargo build ($PIOENV)"))
     AlwaysBuild(prog)  # cargo decides what is stale
     env.Replace(PIOMAINPROG=prog)
+    # The Teensy builder depends on this alias when producing HEX files.
+    # Replacing BuildProgram also replaces its responsibility to register it.
+    AlwaysBuild(env.Alias(
+        "checkprogsize", prog,
+        env.VerboseAction(env.CheckUploadSize, "Checking size $PIOMAINPROG"),
+    ))
     return prog
 
 

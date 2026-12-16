@@ -11,6 +11,7 @@ crate::cases!("testkit":
     runner_prints_one_line_per_test,
     on_board_tests_run_only_with_a_board,
     filter_and_kind_select_tests,
+    simulated_boards_have_independent_clocks,
 );
 
 fn passes() -> TestResult {
@@ -36,6 +37,21 @@ const DEMO: Part = Part {
 
 fn zero_clock() -> Instant {
     Instant::ZERO
+}
+
+fn simulated_boards_have_independent_clocks() -> TestResult {
+    simulate(|_, _, _| false).run(|outer| {
+        let before = (outer.now)();
+        simulate(|_, _, _| false).run(|inner| {
+            for _ in 0..100 {
+                (inner.now)();
+            }
+            Ok(())
+        })?;
+        let after = (outer.now)();
+        ensure_eq!((after - before).as_us(), 50);
+        Ok(())
+    })
 }
 
 fn a_failure_says_where_and_why() -> TestResult {
