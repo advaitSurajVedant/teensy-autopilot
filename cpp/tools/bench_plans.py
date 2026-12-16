@@ -7,8 +7,8 @@ Each plan has:
                                                  is shown on screen with a countdown
         ("cmd", "set baro.osr 256")              console command (recorded in the log)
         ("prompt", "text")                       you do something, then press Enter
-                                                 (skipped with --auto, and so is the
-                                                 phase right after it)
+                                                 (skipped with --auto, and so are the
+                                                 phase right after it and its checks)
     plots       live graphs: (title, stream, [fields])
     checks      compare each phase against limits (benchlib.Checker)
     troubleshoot  what to look at when a check fails
@@ -32,6 +32,7 @@ class Plan:
     steps: list
     checks: Callable
     needs: str = ""    # one-line summary of what to connect
+    needs_person: bool = False  # refuse --auto
     setup: list = field(default_factory=list)
     plots: list = field(default_factory=list)
     troubleshoot: list = field(default_factory=list)
@@ -64,7 +65,7 @@ BARO = Plan(
         ("prompt", "Pick the board up. When you press Enter, slowly raise it ~1 m and lower it again over 10 s."),
         ("phase", "lift", 10, "Raise the board ~1 m ... then lower it back down. Pressure should dip ~12 Pa."),
     ],
-    baro_checks, "GY-63 on J6 (3.3 V, SDA 18, SCL 19)",
+    baro_checks, "GY-63 on I2C (3.3 V, SDA 18, SCL 19)",
     setup=["GY-63 (MS5611) VCC -> 3.3 V", *I2C_WIRING,
            "GY-63 PS pin high (I2C mode) and CSB low (address 0x77) - the GY-63 does this by default"],
     plots=[("Pressure (Pa)", "baro", ["pressure_pa"]), ("Temperature (C)", "baro", ["temp_c"])],
@@ -103,12 +104,12 @@ IMU = Plan(
         ("prompt", "Hold the board flat. When you press Enter, twist it left and right (like a steering wheel lying flat)."),
         ("phase", "rotate", 8, "Twist the board left and right about the vertical axis. Watch gz_rps swing."),
     ],
-    imu_checks, "BNO085 on J5 (3.3 V, I2C)",
+    imu_checks, "BNO085 on I2C (3.3 V, SDA 18, SCL 19)",
     setup=["Keep the board flat and still.", "BNO085 VIN -> 3.3 V", *I2C_WIRING,
            "Address 0x4A (Adafruit default; DI/ADR pin not bridged)"],
     plots=[("Gyro (rad/s)", "imu", ["gx_rps", "gy_rps", "gz_rps"]),
            ("Quaternion", "imu", ["qw", "qx", "qy", "qz"])],
-    troubleshoot=["'fault' right away: wiring, or the board is at 0x4B (set imu.address)",
+    troubleshoot=["'fault' right away: wiring, or the board is at 0x4B (ADR/DI pad bridged)",
                   "rate fails but 'board says' ~100 Hz: data lost on USB; close other serial monitors",
                   "gyro not zero at rest: wait for calibration (accuracy column) or the desk is vibrating"],
 )
@@ -129,7 +130,6 @@ def air_checks(c):
 AIRSPEED = Plan(
     "bench_airspeed", "airspeed", "MS4525DO differential pressure (I2C 0x28)",
     [
-        # Still-air phase is passive and must run with --auto too.
         ("cmd", "restart airspeed"),
         ("phase", "rest", 10, "No airflow on the pitot. diff_pa should sit near 0."),
         ("cmd", "set air.period_ms 50"), ("cmd", "restart airspeed"),
@@ -138,9 +138,10 @@ AIRSPEED = Plan(
         ("prompt", "When you press Enter, blow gently into the pitot's front (total pressure) port a few times."),
         ("phase", "blow", 8, "Blow into the pitot tip in short puffs. airspeed_mps should jump."),
     ],
-    air_checks, "MS4525DO on J7 (3.3 V rail, I2C)",
+    air_checks, "MS4525DO on I2C (3.3 V, SDA 18, SCL 19)",
     setup=["MS4525DO VDD -> 3.3 V", *I2C_WIRING,
-           "Pitot tubes on: front (total) port -> the sensor's P1 / top port"],
+           "Pitot tubes on: front (total) port -> the sensor's P1 / top port",
+           "Keep moving air off the pitot (fans, AC): the first second is the zero calibration"],
     plots=[("Differential pressure (Pa)", "airspeed", ["diff_pa"]),
            ("Airspeed (m/s)", "airspeed", ["airspeed_mps"])],
     troubleshoot=["negative pressure when blowing: tubes swapped (or set air.reverse 1)",
@@ -167,7 +168,7 @@ RANGE = Plan(
         ("phase", "slow", 8, "Keep holding it. Now 100 ms per reading (10 Hz). Move it a bit if you like."),
         ("cmd", "set range.budget_ms 50"), ("cmd", "set range.period_ms 50"), ("cmd", "restart range"),
     ],
-    range_checks, "VL53L1X on J8 (I2C + XSHUT on pin 32)",
+    range_checks, "VL53L1X on I2C (3.3 V, SDA 18, SCL 19), XSHUT on pin 32",
     setup=["VL53L1X VIN -> 3.3 V", *I2C_WIRING, "XSHUT -> Teensy pin 32",
            "Peel off the protective film over the sensor window"],
     plots=[("Distance (mm)", "range", ["distance_mm"]), ("Range status (0 = valid)", "range", ["status"])],
@@ -205,8 +206,8 @@ GPS = Plan(
         ("phase", "rate_1hz", 12, "Nothing to do. GPS now set to 1 fix/s."),
         ("cmd", "set gps.rate_hz 5"), ("cmd", "restart gps"),
     ],
-    gps_checks, "Mini GPS on J4 (5 V, UART)",
-    setup=["GPS VIN -> 5 V (3.3 V also works), GND -> GND",
+    gps_checks, "PA1010D: VIN 3.3 V, common GND, TX to Teensy 7, RX to Teensy 8",
+    setup=["GPS VIN -> 3.3 V, GND -> GND",
            "GPS TX -> Teensy pin 7 (RX2)   <- crossed over: TX goes to RX",
            "GPS RX -> Teensy pin 8 (TX2)",
            "Near a window if you want a fix (not needed to pass)"],
@@ -237,16 +238,15 @@ def radio_checks(c):
 RADIO = Plan(
     "bench_radio", "radio", "RadioMaster XR1 Nano, ELRS MAVLink mode (Serial1, pins 0/1, 460800)",
     [
-        ("prompt", "Turn the transmitter on and wait until the receiver LED is solid (bound)."),
         ("phase", "link", 10, "Leave the sticks centred. RC channels should sit near 1500."),
         ("prompt", "When you press Enter, move every stick to its ends a few times."),
         ("phase", "sticks", 10, "Move all sticks corner to corner. Each channel should swing ~1000-2000."),
     ],
-    radio_checks, "XR1 Nano on J3, transmitter on and bound, receiver in MAVLink mode",
+    radio_checks, "XR1 Nano on Serial1 (5 V, pins 0/1) in MAVLink mode, transmitter on and bound",
     setup=["XR1 Nano 5 V -> 5 V, GND -> GND",
            "Receiver TX -> Teensy pin 0 (RX1), receiver RX -> Teensy pin 1 (TX1)",
            "Receiver set to MAVLink output, 460800 baud (ELRS web UI / Lua script)",
-           "Transmitter on and bound to the receiver"],
+           "Transmitter on and bound: the receiver's LED is solid"],
     plots=[("RC sticks (us)", "rc", ["ch1", "ch2", "ch3", "ch4"]),
            ("Link (RSSI)", "radio", ["rssi", "remrssi"])],
     troubleshoot=["no rc lines: receiver not in MAVLink mode or wrong baud",
@@ -308,7 +308,7 @@ def pwm_checks(c):
 
 
 PWM = Plan(
-    "bench_pwm", "pwm", "12 servo/ESC outputs on J10",
+    "bench_pwm", "pwm", "12 servo/ESC outputs",
     [
         ("prompt", "REMOVE ALL PROPELLERS. Servo on channel 1 (pin 2) if you have one."),
         ("cmd", "set pwm.loop_pin 33"), ("cmd", "restart pwm"),
@@ -319,30 +319,38 @@ PWM = Plan(
         ("cmd", "disarm"),
         ("phase", "disarmed", 3, "Disarmed: outputs off, the servo goes limp."),
     ],
-    pwm_checks, "servo/ESC on J10, or a scope / loopback jumper",
+    pwm_checks, "a scope, a jumper from pin 2 to pin 33, or one servo; props off",
     setup=["PROPELLERS OFF",
            "Servo signal -> Teensy pin 2 (channel 1), servo + -> 5 V BEC, servo - -> GND (common GND with Teensy)",
+           "No servo or ESC has been tried on these outputs yet: start with a scope, then one servo",
            "Optional: jumper wire from pin 2 to pin 33 so the pulse width is measured",
            "Channels 1-12 = pins 2 3 4 5 6 15 22 23 28 29 36 37"],
     plots=[("Commanded pulse (us)", "pwm", ["ch1", "ch2", "ch3"]),
            ("Measured on pin 33 (us)", "pwm", ["loop_us"])],
     troubleshoot=["servo doesn't move but checks pass: servo power/GND (needs a BEC, not the Teensy's 3.3 V)",
                   "loop_us = 0: no jumper from pin 2 to pin 33"],
+    needs_person=True,
 )
 
 
 # ---------------------------------------------------------------- whole system (flight firmware)
 def system_checks(c):
-    for dev in ("imu", "baro", "airspeed"):
+    for dev in ("imu", "baro", "airspeed", "range", "gps"):
         c.health("run", dev)
     c.rate("run", "imu", 80, 120)
     c.rate("run", "baro", 40, 150)
     c.rate("run", "airspeed", 35, 60)
+    c.rate("run", "gps", 4, 6)
+    c.rate("run", "range", 15, 25)
     c.rate("run", "est", 15, 25, device="none")
     reported = [line.split(",")[-1] for _, line in c.s.meta if line.startswith("#state,")]
     c.custom("end", "state machine reached 'disarmed' (sensors ready)", "disarmed" in reported,
              ",".join(reported) or "none", "disarmed")
-    c.field("run", "pwm", "ch3", "max", 900, 1100, note="throttle stays at its disarmed value")
+    c.field("run", "pwm", "ch3", "min", 1000, 1000, note="motor off")
+    c.field("run", "pwm", "ch3", "max", 1000, 1000, note="motor off")
+    c.field("run", "ctrl", "armed", "max", 0, 0, note="must stay disarmed")
+    c.field("run", "pwm", "ch1", "min", 1500, 1500, note="disarmed surface centred")
+    c.field("run", "pwm", "ch1", "max", 1500, 1500, note="disarmed surface centred")
     c.meta("setup", "#hello,flight", "flight firmware identified")
 
 
@@ -354,7 +362,7 @@ SYSTEM = Plan(
         ("phase", "end", 2, "Done."),
     ],
     system_checks, "everything connected; props off",
-    setup=["Every peripheral wired as in its own bench test", "PROPELLERS OFF"],
+    setup=["Every peripheral wired as in its own bench test", "PROPELLERS OFF; board flat and still; don't touch the arm switch"],
     plots=[("Attitude estimate", "est", ["roll_deg", "pitch_deg"]),
            ("Altitude / airspeed", "est", ["alt_m", "airspeed_mps"]),
            ("Throttle / ch1 (us)", "pwm", ["ch1", "ch3"])],

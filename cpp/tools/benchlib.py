@@ -1,6 +1,6 @@
 """Shared pieces of the bench tool: serial capture, log parsing and checks.
 
-The firmware (C++ or Rust branch, same format) prints:
+The firmware (C++ or Rust, same format) prints:
     #hello,<firmware>,<lang>,<version>        identity
     #schema,<stream>,t_us,<field>,...         column names for a stream
     <stream>,<t_us>,<value>,...               data
@@ -245,14 +245,20 @@ def sample_rate(rows):
 
 
 class Checker:
-    """Evaluates checks against one parsed session and collects results."""
+    """Evaluates checks against one parsed session and collects results.
 
-    def __init__(self, session: Session):
+    Phases in `skipped` didn't run (--auto leaves out the ones that need a person),
+    so their checks are left out too."""
+
+    def __init__(self, session: Session, skipped=()):
         self.s = session
+        self.skipped = set(skipped)
         self.results: list[Result] = []
         self.metrics: dict[tuple[str, str], float] = {}  # (phase, metric name) -> value, for comparisons
 
     def _add(self, phase, name, passed, value, limit, note=""):
+        if phase in self.skipped:
+            return
         self.results.append(Result(phase, name, bool(passed), _fmt(value), limit, note))
 
     def rate(self, phase, stream, lo, hi, key=None, device=None):
@@ -306,6 +312,8 @@ class Checker:
         self._add(phase, "console errors", not errs, len(errs), "0", "; ".join(errs[:3]))
 
     def compare(self, a, b, metric, relation, factor, label):
+        if a in self.skipped:
+            return
         va, vb = self.metrics.get((a, metric)), self.metrics.get((b, metric))
         if va is None or vb is None or math.isnan(va) or math.isnan(vb):
             self._add(b, label, False, "n/a", "")
@@ -318,4 +326,4 @@ class Checker:
 
     @property
     def passed(self):
-        return all(r.passed for r in self.results)
+        return bool(self.results) and all(r.passed for r in self.results)
