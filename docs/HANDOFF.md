@@ -15,7 +15,7 @@ nothing has been connected to the servo outputs.
 | MS4525DO airspeed | 50 Hz. Zeroed in still air, not calibrated |
 | VL53L1X rangefinder | 20 Hz. Distances not checked against a ruler |
 | PA1010D GPS | 5 Hz. Gets a fix outdoors, none indoors |
-| XR1 receiver and Pocket | about 190 MAVLink messages a second, every stick and switch comes through |
+| XR1 receiver and Pocket | about 190 MAVLink messages a second. Channels 1 to 8 come through: both sticks and switches SA to SD |
 | SD card | logs about 16 kB/s, slowest write about 60 ms |
 | Servo outputs | hold the right values while disarmed (throttle 1000 µs, surfaces 1500 µs). Pulse timing only checked on pin 2, by the Teensy itself |
 | Unit tests | 141 in Rust and 35 in C++, all passing |
@@ -45,9 +45,9 @@ Rates are from the flight firmware on 2026-12-06.
   analyzer on SDA and SCL.
 - **Teensy uploads often fail on the first try.** The tools retry three times on their own. If it keeps
   waiting, press the button on the Teensy.
-- **The radio has two modes.** The Pocket and receiver are set to MAVLink, which the Rust firmware needs. The
-  C++ test bench firmware needs normal (CRSF) mode, so it shows no sticks until you
-  [switch it back](../rust/README.md#radio-link-mode).
+- **The radio has two modes.** The Rust firmware needs the Pocket and receiver in MAVLink mode, and the C++ test
+  bench firmware needs them in normal (CRSF) mode. If a firmware shows no sticks, it's probably in the other one:
+  [how to switch](../rust/README.md#radio-link-mode).
 - **The two XR1s are not the same.** B is the receiver on pins 0 and 1. A is flashed as a transmitter for the
   loopback test, so [flash it back](../rust/tools/hw_tests/elrs_loopback/README.md#afterwards) before using it
   as a receiver.
