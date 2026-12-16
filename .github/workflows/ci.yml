@@ -103,6 +103,19 @@ jobs:
       - run: python -m unittest -v test_radio_link_check
         working-directory: rust/tools
 
+  # The setup in cpp/README.md, on a clean Windows PC.
+  cpp-windows:
+    runs-on: windows-latest
+    defaults: { run: { shell: cmd, working-directory: cpp } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: python -m venv .venv
+      - run: .venv\Scripts\pip install platformio pyserial matplotlib
+      - run: .venv\Scripts\python tools\host_tests.py
+      - run: .venv\Scripts\python -m platformio run -e flight
+
   cpp-firmware:
     runs-on: ubuntu-latest
     defaults: { run: { working-directory: cpp } }

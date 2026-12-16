@@ -22,13 +22,16 @@ import subprocess
 import sys
 import threading
 import time
-import tkinter as tk
 from datetime import datetime
 from pathlib import Path
-from tkinter import messagebox, ttk
 
-import serial
-from serial.tools import list_ports
+try:
+    import serial
+    import tkinter as tk
+    from serial.tools import list_ports
+    from tkinter import messagebox, ttk
+except ImportError as e:
+    sys.exit(f"{e}. Follow the setup in cpp/README.md. On Ubuntu and Debian that includes python3-tk.")
 
 from dashboard_model import Model
 from firmware_upload import pio_command

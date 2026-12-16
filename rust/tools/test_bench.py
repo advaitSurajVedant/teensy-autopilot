@@ -44,15 +44,18 @@ import subprocess
 import sys
 import threading
 import time
-import tkinter as tk
 import traceback
 from collections import deque
 from datetime import datetime
 from pathlib import Path
-from tkinter import messagebox, ttk
 
-import serial
-from serial.tools import list_ports
+try:
+    import serial
+    import tkinter as tk
+    from serial.tools import list_ports
+    from tkinter import messagebox, ttk
+except ImportError as e:
+    sys.exit(f"{e}. Follow the setup in rust/README.md. On Ubuntu and Debian that includes python3-tk.")
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from firmware_upload import pio_command  # noqa: E402
