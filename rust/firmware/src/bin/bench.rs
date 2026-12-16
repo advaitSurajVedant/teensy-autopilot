@@ -104,7 +104,6 @@ mod app {
         let mut log = usb::UsbLog;
         let mut health = HealthReporter::default();
         let mut health_timer = Periodic::new(Duration::from_secs(1));
-        let mut i2c_khz: i32 = 400;
 
         // Give the PC a moment to open the port, then introduce ourselves.
         Mono::delay(1500.millis()).await;
@@ -123,12 +122,8 @@ mod app {
                 let schemas = target.schemas();
                 let help = target.help();
                 let outcome = {
-                    let mut params = crate::bench::BenchParams {
-                        target: &mut *target,
-                        i2c_khz: &mut i2c_khz,
-                    };
                     let mut ctx = Context {
-                        params: &mut params,
+                        params: target.params(),
                         devices: &devices,
                         schemas,
                         help,
