@@ -1,5 +1,11 @@
 # Rust vs C++ for V0
 
+> **This changed.** The page below is the decision from November 2026, before either version had run on the
+> Teensy. Since then the Rust version has run on the breadboard with every sensor, the radio and the SD card, so
+> **Rust is the version in use** and C++ is kept as a reference. The reasons below still explain why bring-up
+> took the time it did: most of the bugs were in the hardware code written from scratch
+> ([what they were](../../rust/docs/TESTING.md#hardware-bring-up-findings)).
+
 **Decision: C++ with FreeRTOS is the primary version for V0. Rust stays as a second version
 (`../../rust/`) on RTIC, not on a homemade RTOS.**
 

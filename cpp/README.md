@@ -1,9 +1,11 @@
 # Raven autopilot V0: C++ / FreeRTOS
 
-Flight software for the V0 avionics board (Teensy 4.1). This is the primary version.
-The Rust version (`../rust/`) has the same layout, log format and bench tools.
+Flight software for the V0 avionics board (Teensy 4.1). This is the first version, kept as a reference.
+The [Rust version](../rust/) is the one in use. It has the same layout, log format and bench tools.
 
-## Hardware (from the V0 overview deck)
+## Hardware
+
+Schematic and every connection: [../docs/WIRING.md](../docs/WIRING.md).
 
 | Device | Part | Bus | Teensy pins |
 |---|---|---|---|
@@ -62,11 +64,13 @@ tools/              bench.py (bring-up + reports), host_tests.py
 | add a peripheral | [docs/ADDING_A_PERIPHERAL.md](docs/ADDING_A_PERIPHERAL.md) |
 
 More: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), and
-[docs/RUST_VS_CPP.md](docs/RUST_VS_CPP.md) for why this version is the primary one.
+[docs/RUST_VS_CPP.md](docs/RUST_VS_CPP.md) for how the two versions compare.
 
 ## Status
 
-Compiles for the Teensy 4.1 (flight + all 8 bench firmwares) and passes the host
-unit tests (`tools/host_tests.py`, 35 tests, run with sanitizers). **It has not run
-on hardware yet.** The bench tools exist to produce that evidence. The Stabilize
-controller's gains are placeholders; tune them on the bench before flying.
+Compiles for the Teensy 4.1 (flight and all 8 bench firmwares) and passes the host unit tests
+(`tools/host_tests.py`, 35 tests, run with sanitizers).
+
+The sensor drivers have run on the hardware: the IMU and airspeed benches pass, and all the sensors read live in
+the test bench firmware ([details](docs/SENSOR_CONFIGURATIONS.md#measured-on-the-hardware)). **The flight
+firmware itself hasn't been run on the board.** The Stabilize controller's gains are placeholders.

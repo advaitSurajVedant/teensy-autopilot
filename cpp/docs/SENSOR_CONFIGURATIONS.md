@@ -1,22 +1,10 @@
 # Sensor configuration and verification
 
-This is the firmware's configuration contract, not a claim that every value has
-passed on hardware. Per-run `report.json`, `report.md`, CSVs and `session.log` in
-`bench_results/<device>/` record what was actually measured. Individual visual
-cards are generated in `bench_results/reports/20261130/`.
+Every sensor setting in the C++ version, what it accepts, and what has been measured on the hardware. The values
+below are what the firmware allows; the [last section](#measured-on-the-hardware) says what has been tested.
 
-## Wiring on this breadboard
-
-| Device | Power | Signal wiring |
-|---|---|---|
-| MS5611 | 3.3 V, common GND | SDA 18, SCL 19, address 0x77 |
-| BNO085 | 3.3 V, common GND | SDA 18 / blue QT wire, SCL 19 / yellow, address 0x4A |
-| VL53L1X | VIN 3.3 V, common GND | SDA 18, SCL 19, XSHUT 32 (not GPIO1), address 0x29 |
-| PA1010D GPS | VIN 3.3 V, common GND | Module TX -> Teensy 7 (RX2), module RX -> Teensy 8 (TX2) |
-
-The I2C devices share SDA/SCL. Their different addresses prevent an address clash.
-The future radio is reserved for Serial1, pins 0 RX / 1 TX. Airspeed and radio are
-absent; their failures are expected, not waived in test reports.
+The wiring is in [../../docs/WIRING.md](../../docs/WIRING.md). The four I2C sensors share SDA and SCL, and their
+addresses are all different (0x28, 0x29, 0x4A, 0x77), so they don't clash.
 
 ## MS5611 barometer
 
@@ -67,10 +55,10 @@ Requested rates are not verified sustainable bus rates. The sweep requests 50,
 100 and 200 Hz and both rotation modes. It checks unit quaternions, actual rate,
 gaps and health. Physical rotation and axis alignment require an operator.
 
-Current hardware has I2C arbitration failures despite answering at 0x4A. Packet
-draining is fixed, but 100/400 kHz experiments did not establish reliable streaming.
-[Adafruit lists BNO085 I2C timing problems on i.MX RT10xx](https://learn.adafruit.com/i2c-addresses/troublesome-chips).
-Do not interpret a successful `set` reply as working sensor configuration.
+This sensor is picky about I2C timing on the Teensy's chip
+([Adafruit's list](https://learn.adafruit.com/i2c-addresses/troublesome-chips)), but it streams reliably with
+Arduino's `Wire`, which this version uses. A successful `set` reply only means the value was stored; check the
+measured rate too.
 
 ## VL53L1X rangefinder
 
@@ -91,7 +79,7 @@ then runs the library init with a 50 ms I2C timeout. A failure returns to reset 
 
 The sweep requests short/long modes and 20/50/100/200 ms budgets. A flat target
 and a responsive sensor are required to verify distances and valid-range fraction.
-The current board has not acknowledged at 0x29; settings remain hardware-unverified.
+See the last section for the one rate that came out wrong.
 
 ## Reproduce the reports
 
@@ -111,26 +99,17 @@ from their actual report folders with `tools/quick_reports.py <gps-folder>
 <baro-folder> <imu-folder> <range-folder> <system-folder>`. Reports include failures
 and limitations; no data are substituted when a device fails.
 
-## Measured coverage on 2026-11-30
+## Measured on the hardware
 
-| Device | Result | Measured configuration coverage | Evidence folder under bench_results/ |
-|---|---|---|---|
-| GPS | PASS 70/70 | 1/2/5/10 Hz; 9600/19200/38400/57600/115200 baud; defaults restored | gps/20261130-113456-config |
-| Barometer | PASS 64/64 | OSR 4096/2048/1024/512/256: ~69/104/139/208/208 Hz; temperature cadence 1/10/100: ~42/76/83 Hz | baro/20261130-113750-config |
-| IMU | FAIL | 50/100/200 Hz and both rotation modes; no sustained stream (only four samples in one phase) | imu/20261130-114332-config |
-| Rangefinder | FAIL | Short/long modes and 20/50/100/200 ms budgets; zero samples | range/20261130-114032-config |
-| Integrated flight | FAIL overall | GPS 5 Hz and baro ~90 Hz healthy; IMU/range unresolved, airspeed/radio absent; throttle 1000 us | system/20261130-113133 |
+| Device | Result with the C++ drivers | Date |
+|---|---|---|
+| IMU | bench 13/13. Steady at 50, 100 and 200 Hz | 2026-11-30 |
+| Rangefinder | valid distances, but a 100 ms setting gave 5.4 Hz instead of 10, so its bench failed | 2026-11-30 |
+| Airspeed | bench 9/9 in still air at 50 and 20 Hz | 2026-12-01 |
+| Every sensor together | read live by the test bench firmware in [`rust/tools/hw_tests/test_bench`](../../rust/tools/hw_tests/test_bench), which uses these drivers | 2026-12-05 |
 
-The barometer rate is scheduler-dependent (its isolated bench polls less often than
-flight). These rates characterize this firmware/setup, not the sensor's maximum
-specification. Changing OSR produced pressure offsets as well as noise differences;
-no reference instrument was used to establish absolute pressure accuracy.
+Switching the IMU's rotation mode used to double its rate. That's fixed in the code, but the sweep hasn't been run
+again since. The full C++ flight firmware builds and passes its unit tests, but it hasn't been run on the board.
 
-Range reset diagnosis: with GPIO input readback enabled, Teensy pin 32 physically
-tracks requested low/high. The sensor still NACKs 0x29. Check continuity and power
-at the sensor end; the firmware's reset output itself has been observed working.
-
-Core checks: 111 PC tests, 85 on-board logic cases, all clock checks and actual
-pin-2 PWM pad timing pass. PWM readback explicitly enables the pad input; it no
-longer relies solely on the GPIO output latch. This is not an external oscilloscope
-measurement and does not verify all twelve outputs or attached actuators.
+The same settings were measured more thoroughly with the Rust version:
+[rust/docs/SENSOR_CONFIGURATIONS.md](../../rust/docs/SENSOR_CONFIGURATIONS.md#measured-on-the-hardware).
