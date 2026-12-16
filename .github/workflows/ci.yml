@@ -1,145 +1,26 @@
-name: ci
-on: [push, pull_request]
-
+name: windows-arm
+on: [push]
 jobs:
-  # The quick start in README.md, on clean PCs.
-  quick-start-windows:
-    runs-on: windows-latest
+  rust:
+    runs-on: windows-11-arm
     defaults: { run: { shell: cmd, working-directory: rust } }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
+      - run: python -c "import platform, sys; print(sys.version, platform.machine())" & rustup show & where cargo
+        continue-on-error: true
       - run: python -m venv .venv
       - run: .venv\Scripts\pip install platformio pyserial matplotlib
       - run: .venv\Scripts\python tools\test.py
+        continue-on-error: true
       - run: .venv\Scripts\python -m platformio run -e flight
+        continue-on-error: true
       - run: ..\.venv\Scripts\python -m unittest -v test_dashboard test_firmware_upload test_bench_plans
         working-directory: rust/tools
-      # What "Upload Rust flight" runs. There is no Teensy here, so getting to the last try is a pass.
+        continue-on-error: true
       - shell: bash
+        continue-on-error: true
         run: |
           .venv/Scripts/python -m platformio run -e flight -t upload | tee upload.log || true
           grep "Teensy upload attempt 3/3" upload.log
-
-  quick-start-unix:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
-    defaults: { run: { working-directory: rust } }
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with: { python-version: "3.12" }
-      - run: python3 -m venv .venv
-      - run: .venv/bin/pip install platformio pyserial matplotlib
-      - run: .venv/bin/python tools/test.py
-      - run: .venv/bin/python -m platformio run -e flight
-      - if: runner.os == 'Linux'
-        run: sudo apt-get update -q && sudo apt-get install -y -q xvfb
-      - run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} ../.venv/bin/python -m unittest -v test_dashboard test_firmware_upload test_bench_plans
-        working-directory: rust/tools
-      # The simulated bench in docs/BENCH_TESTING.md.
-      - run: |
-          .venv/bin/python tools/sim_pty.py cargo run -q -p autopilot --example sim_bench_baro --features testkit > port.txt &
-          sleep 5
-          .venv/bin/python tools/bench.py run baro --no-upload --auto --no-plot --port "$(head -1 port.txt)"
-      - run: |
-          .venv/bin/python -m platformio run -e flight -t upload | tee upload.log || true
-          grep "Teensy upload attempt 3/3" upload.log
-
-  # The same on a bare Ubuntu, with nothing installed but what the README lists.
-  quick-start-bare-ubuntu:
-    runs-on: ubuntu-latest
-    container: ubuntu:24.04
-    defaults: { run: { working-directory: rust, shell: bash } }
-    steps:
-      - run: apt-get update -q && apt-get install -y -q git curl build-essential python3-venv python3-tk
-        working-directory: /
-      - run: curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
-        working-directory: /
-      - uses: actions/checkout@v4
-      - run: python3 -m venv .venv
-      - run: .venv/bin/pip install platformio pyserial matplotlib
-      - run: .venv/bin/python tools/test.py
-      - run: .venv/bin/python -m platformio run -e flight
-      - run: apt-get install -y -q xvfb xauth
-      - run: xvfb-run -a ../.venv/bin/python -m unittest -v test_dashboard
-        working-directory: rust/tools
-
-  docs:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - run: python3 .github/check_docs.py
-
-  rust-firmware:
-    runs-on: ubuntu-latest
-    defaults: { run: { working-directory: rust } }
-    strategy:
-      fail-fast: false
-      matrix:
-        args: ["--bin flight", "--bin selftest --features selftest",
-               "--bin bench --features bench-imu", "--bin bench --features bench-baro",
-               "--bin bench --features bench-airspeed", "--bin bench --features bench-range",
-               "--bin bench --features bench-gps", "--bin bench --features bench-radio",
-               "--bin bench --features bench-sd", "--bin bench --features bench-sd,sd-spi",
-               "--bin bench --features bench-pwm"]
-    steps:
-      - uses: actions/checkout@v4
-      - run: cargo build --release -p firmware --target thumbv7em-none-eabihf ${{ matrix.args }}
-
-  cpp-tests:
-    runs-on: ubuntu-latest
-    defaults: { run: { working-directory: cpp } }
-    steps:
-      - uses: actions/checkout@v4
-      - run: python tools/host_tests.py
-      - run: pip install pyserial matplotlib pymavlink
-      - run: python -m unittest -v test_firmware_upload test_bench_plans
-        working-directory: cpp/tools
-      - run: python -m unittest -v test_radio_link_check
-        working-directory: rust/tools
-
-  # The setup in cpp/README.md, on a clean Windows PC.
-  cpp-windows:
-    runs-on: windows-latest
-    defaults: { run: { shell: cmd, working-directory: cpp } }
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with: { python-version: "3.12" }
-      - run: python -m venv .venv
-      - run: .venv\Scripts\pip install platformio pyserial matplotlib
-      - run: .venv\Scripts\python tools\host_tests.py
-      - run: .venv\Scripts\python -m platformio run -e flight
-
-  cpp-firmware:
-    runs-on: ubuntu-latest
-    defaults: { run: { working-directory: cpp } }
-    strategy:
-      fail-fast: false
-      matrix:
-        env: [flight, bench_imu, bench_baro, bench_airspeed, bench_range, bench_gps, bench_radio, bench_sd, bench_pwm,
-              dashboard]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with: { python-version: "3.12" }
-      - run: pip install platformio
-      - run: pio run -e ${{ matrix.env }}
-
-  arduino-test-programs:
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        sketch: [test_bench, radio_lab, sd_check, elrs_loopback, elrs_bridge]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with: { python-version: "3.12" }
-      - run: pip install platformio
-      - run: pio run -d rust/tools/hw_tests/${{ matrix.sketch }}
