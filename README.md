@@ -1,115 +1,104 @@
 # Raven autopilot V0 for the Teensy 4.1
 
-Flight software for a fixed-wing avionics board, written twice with the same structure:
-once in **C++ on FreeRTOS** and once in **Rust on RTIC**. Both read the same sensors and pass the same bench tests.
-Their logs share stream and field names, but C++ writes time as `t_ms` and Rust as `t_us`, and each writes a few lines the other does not ([docs/LOG_FORMAT.md](docs/LOG_FORMAT.md)).
-The GPS and radio UARTs are swapped between the versions ([docs/DRIVERS.md](docs/DRIVERS.md)).
+Flight software for the TeensyPilot V0 board, a fixed-wing avionics board built around a Teensy 4.1. It reads
+the sensors, takes the pilot's sticks over a radio link, runs a 100 Hz control loop, drives 12 servo and ESC
+outputs and logs everything to USB and an SD card.
 
-| Folder | What it is | Status |
+**Status:** everything works together on a breadboard. It has not flown, and the stabilize gains are placeholders.
+
+| Start here | |
+|---|---|
+| [docs/HANDOFF.md](docs/HANDOFF.md) | What works, what's left, and the known problems |
+| [docs/WIRING.md](docs/WIRING.md) | The breadboard schematic, every connection, and how to move it to a perfboard |
+| [rust/README.md](rust/README.md) | Setup, uploading, the dashboard, and where to change things in the code |
+
+## What's in here
+
+| Folder | What it is | State |
 |---|---|---|
-| [`cpp/`](cpp/) | C++ / FreeRTOS firmware, PlatformIO build. The primary version for V0. | Compiles; unit tests pass |
-| [`rust/`](rust/) | Rust / RTIC firmware, Cargo build. Same layout, kept as the option for V1. | Compiles; unit tests pass |
+| [`rust/`](rust/) | The version in use: Rust on RTIC, plus the dashboard and bench tools. | Runs on the breadboard with every sensor, the radio and SD logging |
+| [`cpp/`](cpp/) | The first version: C++ on FreeRTOS, with the same structure. Kept as a reference. | Sensor drivers tested on the hardware. The flight firmware builds but hasn't run on the board |
+| [`docs/`](docs/) | Wiring, handoff notes, and reference pages for both versions. | |
 
-Unit tests: 35 pass in C++ and 105 in Rust (run on a PC, 2026-12-03). Neither version has flown. Why C++ is primary: [cpp/docs/RUST_VS_CPP.md](cpp/docs/RUST_VS_CPP.md).
+Unit tests run on a PC with no board: 141 pass in Rust and 35 in C++.
 
 ## Hardware
 
-```mermaid
-flowchart LR
-  subgraph i2c["I2C bus (pins 18, 19)"]
-    IMU["BNO085 AHRS<br/>0x4A"]
-    BARO["MS5611 barometer<br/>0x77"]
-    AIR["MS4525DO airspeed<br/>0x28"]
-    RNG["VL53L1X rangefinder<br/>0x29"]
-  end
-  GPS["PA1010D GPS<br/>UART, NMEA"]
-  RC["ELRS receiver<br/>UART, MAVLink"]
-  T["Teensy 4.1"]
-  SD["microSD"]
-  PWM["12 PWM outputs<br/>servos, ESC"]
-  IMU --> T
-  BARO --> T
-  AIR --> T
-  RNG --> T
-  GPS --> T
-  RC <--> T
-  T --> SD
-  T --> PWM
+[![Breadboard schematic](docs/wiring.svg)](docs/WIRING.md)
+
+| Part | What it does | Connection |
+|---|---|---|
+| BNO085 | attitude and heading | I2C, pins 18 and 19 |
+| MS5611 | barometric altitude | I2C |
+| MS4525DO | airspeed | I2C |
+| VL53L1X | height above ground | I2C, plus reset on pin 32 |
+| PA1010D | GPS | Serial2, pins 7 and 8 |
+| RadioMaster XR1 Nano | sticks from a RadioMaster Pocket, telemetry back | Serial1, pins 0 and 1 |
+| microSD | logs and saved settings | the Teensy's own slot |
+
+Both versions use the same pins, so the same wiring runs either one.
+
+## Quick start
+
+On Windows, install [Git](https://git-scm.com), [Python 3.12](https://www.python.org) and
+[rustup](https://rustup.rs) (accept the Visual Studio build tools if it offers them). Then:
+
+```bat
+git clone https://github.com/advaitSurajVedant/teensy-autopilot
+cd teensy-autopilot\rust
+python -m venv .venv
+.venv\Scripts\pip install platformio pyserial matplotlib
 ```
 
-C++ drives the microSD slot over SDIO; Rust drives the same slot in SPI mode. The GPS and radio UART pins differ between the versions: see [docs/DRIVERS.md](docs/DRIVERS.md).
+1. **Run the tests.** They need no board: `.venv\Scripts\python tools\test.py`
+2. **Plug the Teensy in and open the dashboard:** double-click `rust\tools\test_bench.bat`
+3. **Press "Upload Rust flight".** Every sensor, the radio and the SD card show up live. If the upload keeps
+   waiting, press the button on the Teensy.
 
-## Software
+Nothing should be connected to the servo pins while you do this, or at least keep the props off.
 
-Each bus has one owner task. Tasks pass copies of the latest sample, never pointers. The control
-pipeline has no RTOS or hardware in it, so the unit tests on a PC run the same code the aircraft runs.
+## How the software works
+
+Each bus has one task that owns it. The tasks pass copies of the latest sample to the control task, which has no
+hardware code in it, so the tests on a PC run the same code that runs on the aircraft.
 
 ```mermaid
 flowchart LR
-  S["sensors task<br/>owns I2C"] --> C
-  G["gps task<br/>owns its UART"] --> C
-  R["radio task<br/>owns its UART"] <--> C
-  C["control task"] --> O["servo outputs"]
+  S["sensors task<br/>I2C"] --> C
+  G["gps task<br/>UART"] --> C
+  R["radio task<br/>UART"] <--> C
+  C["control task<br/>100 Hz"] --> O["servo outputs"]
   C --> L["log lines"]
-  L --> U["usb task<br/>console"]
-  L --> D["sd task<br/>CSV log"]
+  L --> U["USB console"]
+  L --> D["SD card"]
 ```
+
+One control cycle:
 
 ```mermaid
 flowchart LR
-  I["sensor inputs"] --> E["estimator"] --> V["event detector"] --> M["state machine"] --> K["controller"] --> X["mixer"] --> P["PWM pulses"]
+  I["samples and sticks"] --> E["estimator"] --> V["events"] --> M["flight state"] --> K["control law"] --> X["mixer"] --> P["servo pulses"]
 ```
 
-More detail: [cpp/docs/ARCHITECTURE.md](cpp/docs/ARCHITECTURE.md),
-[rust/docs/ARCHITECTURE.md](rust/docs/ARCHITECTURE.md).
-
-## Bring-up and tests
-
-Both versions carry the same three levels of test:
-
-| Level | Runs on | C++ | Rust |
-|---|---|---|---|
-| Unit tests | your PC, no board | `cd cpp && python tools/host_tests.py` | `cd rust && cargo test -p autopilot` |
-| Bench test, one peripheral | the board with one sensor plugged in | `cd cpp && python tools/bench.py run baro` | `cd rust && python tools/bench.py run baro` |
-| System bench | the full board | `python tools/bench.py run system` | `python tools/bench.py run system` |
-
-A bench run uploads a small firmware for one peripheral, records its output, changes settings,
-checks rates and values, and writes a report. See `docs/BENCH_TESTING.md` in either folder.
-
-## Documentation
+## Reference pages
 
 | Page | What it answers |
 |---|---|
-| [docs/CONTROL.md](docs/CONTROL.md) | One control cycle: estimator, events, state machine, control laws, mixer, outputs. Both versions. |
-| [docs/PARAMETERS.md](docs/PARAMETERS.md) | Every flight parameter: default, unit, range, when it applies. Both versions. |
-| [docs/LOG_FORMAT.md](docs/LOG_FORMAT.md) | Every log line on USB and SD, and how the two versions differ. |
-| [docs/TASKS.md](docs/TASKS.md) | The tasks, priorities, mailboxes, queues and buffers. Both versions. |
-| [docs/DRIVERS.md](docs/DRIVERS.md) | Each device driver, and the radio's MAVLink messages and parameter protocol. Both versions. |
-| [cpp/README.md](cpp/README.md) | C++ version: hardware, quick start, where things are, common changes, status. |
-| [cpp/docs/ARCHITECTURE.md](cpp/docs/ARCHITECTURE.md) | C++ version: data flow, modularity rules, health, state machine, log format, FreeRTOS. |
-| [cpp/docs/TESTING.md](cpp/docs/TESTING.md) | C++ host tests: groups, fakes, simulated bench, sanitizers, count. |
-| [cpp/docs/BENCH_TESTING.md](cpp/docs/BENCH_TESTING.md) | C++ bench tests, one peripheral at a time. |
-| [cpp/docs/SENSOR_CONFIGURATIONS.md](cpp/docs/SENSOR_CONFIGURATIONS.md) | Sensor settings and how each is checked on the bench. |
-| [cpp/docs/DASHBOARD.md](cpp/docs/DASHBOARD.md) | The C++ sensor dashboard firmware and PC tool. |
-| [cpp/docs/ADDING_A_PERIPHERAL.md](cpp/docs/ADDING_A_PERIPHERAL.md) | How to add a device to the C++ version. |
-| [cpp/docs/RUST_VS_CPP.md](cpp/docs/RUST_VS_CPP.md) | Why C++ is the primary version for V0. |
-| [cpp/bench_results/README.md](cpp/bench_results/README.md) | Where C++ bench runs write their reports. |
-| [rust/README.md](rust/README.md) | Rust version: hardware, quick start, what runs, where things are, common changes, status. |
-| [rust/docs/ARCHITECTURE.md](rust/docs/ARCHITECTURE.md) | Rust version: crates, tasks, one autopilot cycle, I2C manager, logging, RTIC. |
-| [rust/docs/PARTS.md](rust/docs/PARTS.md) | Every Rust part and its folder. |
-| [rust/docs/TESTING.md](rust/docs/TESTING.md) | Rust tests on the PC and on the board. |
-| [rust/docs/BENCH_TESTING.md](rust/docs/BENCH_TESTING.md) | Rust bench tests, one peripheral at a time. |
-| [rust/docs/ADDING_A_PERIPHERAL.md](rust/docs/ADDING_A_PERIPHERAL.md) | How to add a device to the Rust version. |
-| [rust/bench_results/README.md](rust/bench_results/README.md) | Where Rust bench runs write their reports. |
+| [docs/CONTROL.md](docs/CONTROL.md) | What happens in one control cycle, and the rules for arming, modes and failsafe |
+| [docs/PARAMETERS.md](docs/PARAMETERS.md) | Every setting: default, range, and when a change applies |
+| [docs/LOG_FORMAT.md](docs/LOG_FORMAT.md) | Every line in the USB and SD logs |
+| [docs/TASKS.md](docs/TASKS.md) | The tasks, their priorities, and the data they share |
+| [docs/DRIVERS.md](docs/DRIVERS.md) | How each device is started, read and recovered, and the radio messages |
+| [rust/docs/](rust/docs/) | Rust: architecture, parts list, tests, bench tests, adding a sensor |
+| [cpp/docs/](cpp/docs/) | C++: the same pages for that version |
 
-## How this repository is developed
+## Branches
 
-`main` is the only long-lived branch. A change starts on a short branch from `main`
-(for example `baro-tests`), and is merged back when its tests pass.
+Use `main`. New Rust work is done on `agent/bringup`, where the Rust project sits at the top of the repository
+instead of in `rust/`. To bring it over:
 
-| Branch | What it added |
-|---|---|
-| `cpp` | The C++ / FreeRTOS firmware |
-| `rust` | The Rust / RTIC firmware |
-| `ci-and-docs` | One CI workflow for both versions; this README |
-| `more-docs` | Reference pages in `docs/`, the C++ testing and dashboard pages, the Documentation table |
+```sh
+git merge -X subtree=rust origin/agent/bringup
+```
+
+Every push runs both test suites and builds the Teensy firmware for both versions ([ci.yml](.github/workflows/ci.yml)).
