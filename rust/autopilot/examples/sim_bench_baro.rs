@@ -5,10 +5,9 @@
 //!   python tools/sim_pty.py cargo run -q -p autopilot --example sim_bench_baro --features testkit
 //!   python tools/bench.py run baro --no-upload --auto --port /dev/pts/N
 use std::io::{BufRead, Write};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc;
-use std::sync::OnceLock;
 use std::time::Duration;
-
 
 use autopilot::core::{Instant, LogOutput, Periodic};
 use autopilot::drivers::i2c::{Device, I2cManager};
@@ -107,7 +106,12 @@ fn main() {
     let schemas: &[(&str, &str)] = &[(BaroSample::STREAM, BaroSample::FIELDS)];
     i2c.begin(&mut [&mut baro as Device<'_, _>]);
     console.print_hello(&mut out);
+    let start = std::time::Instant::now();
     loop {
+        if NOW_US.load(Ordering::Relaxed) >= start.elapsed().as_micros() as u64 {
+            std::thread::sleep(Duration::from_millis(1));
+            continue;
+        }
         let t = clock();
         while let Ok(text) = rx.try_recv() {
             for b in text.bytes().chain([b'\n']) {
@@ -145,21 +149,15 @@ fn main() {
         if health_timer.ready(t) {
             health.report(&[("baro", *baro.health())], t, &mut out);
         }
-        let wait = next
-            .as_us()
-            .saturating_sub(clock().as_us())
-            .clamp(100, 2000);
-        std::thread::sleep(Duration::from_micros(wait));
+        let wait = next.as_us().saturating_sub(t.as_us()).clamp(100, 2000);
+        NOW_US.fetch_add(wait, Ordering::Relaxed);
     }
 }
 
-/// Microseconds since the simulator started.
+/// Simulated time in microseconds. It follows the PC's clock in small steps, so
+/// when the PC is busy the data comes late but nothing is missing.
+static NOW_US: AtomicU64 = AtomicU64::new(0);
+
 fn clock() -> Instant {
-    static START: OnceLock<std::time::Instant> = OnceLock::new();
-    Instant::from_us(
-        START
-            .get_or_init(std::time::Instant::now)
-            .elapsed()
-            .as_micros() as u64,
-    )
+    Instant::from_us(NOW_US.load(Ordering::Relaxed))
 }

@@ -81,5 +81,5 @@ Every connection is in [docs/WIRING.md](docs/WIRING.md).
 | [BENCH_TESTING](docs/BENCH_TESTING.md) | testing one device at a time, and what has been measured |
 | [rust/docs/](rust/docs/) | how the code fits together, adding a sensor, testing |
 
-Every push runs the unit tests of both versions, builds all the firmware, and follows the quick start on Windows, macOS
+Every pull request runs the unit tests of both versions, builds all the firmware, and follows the quick start on Windows, macOS
 and Linux ([ci.yml](.github/workflows/ci.yml)).
