@@ -27,6 +27,11 @@ pub trait I2cDevice: DeviceInfo {
     /// (Re)starts the device with its stored config. No bus traffic: the first
     /// `poll()` does the work.
     fn begin(&mut self, now: Instant);
+    /// `restart <name>` from the console: a full re-initialisation (reset and
+    /// configure), even where `begin` would only re-send settings.
+    fn restart(&mut self, now: Instant) {
+        self.begin(now);
+    }
 }
 
 /// An I2C device driver run by [`I2cManager`] on a bus of type `B`.
@@ -156,7 +161,7 @@ impl<B: I2c, const N: usize> I2cManager<B, N> {
         let mut found = false;
         for (i, d) in devices.iter_mut().enumerate() {
             if name == "all" || name == d.name() {
-                d.begin(now);
+                d.restart(now);
                 self.next[i] = now;
                 found = true;
             }
@@ -219,12 +224,12 @@ impl<B: I2c, const N: usize> I2cManager<B, N> {
         self.report_start = now;
     }
 
-    /// Addresses that answer a one-byte read (for bring-up: "is it wired?").
+    /// Addresses that ACK an address-only write (for bring-up: "is it wired?").
+    /// Do not read payload bytes: a scan must not consume a sensor's protocol data.
     pub fn scan(&mut self) -> heapless::Vec<u8, 32> {
         let mut found = heapless::Vec::new();
         for addr in SCAN_FIRST..=SCAN_LAST {
-            let mut b = [0u8; 1];
-            if self.bus.inner.read(addr, &mut b).is_ok() {
+            if self.bus.inner.write(addr, &[]).is_ok() {
                 let _ = found.push(addr);
             }
         }
@@ -251,3 +256,47 @@ pub fn log_scan(found: &[u8], now: Instant, out: &mut dyn LogOutput) {
 
 #[cfg(any(test, feature = "testkit"))]
 pub mod tests;
+
+/// Open-drain lines temporarily owned by bus recovery, never push-pull high.
+pub trait RecoveryLines {
+    fn scl(&mut self, high: bool);
+    fn sda(&mut self, high: bool);
+    fn levels(&self) -> (bool, bool); // SCL, SDA
+    fn delay(&mut self); // at least 5 us
+}
+
+/// Clock out a partial slave transfer, then generate STOP. Bounded even if a
+/// device holds SCL low. Used after a warm reset or failed transaction.
+pub fn clear_bus(lines: &mut impl RecoveryLines) -> bool {
+    lines.sda(true);
+    lines.scl(true);
+    lines.delay();
+    for _ in 0..9 {
+        let (scl, sda) = lines.levels();
+        if scl && sda { break; }
+        lines.scl(false);
+        lines.delay();
+        lines.scl(true);
+        for _ in 0..20 {
+            if lines.levels().0 { break; }
+            lines.delay();
+        }
+        if !lines.levels().0 { return false; }
+        lines.delay();
+    }
+    if !lines.levels().1 { return false; }
+    // STOP: SDA rises while SCL is high; first bring both low safely.
+    lines.scl(false);
+    lines.sda(false);
+    lines.delay();
+    lines.scl(true);
+    for _ in 0..20 {
+        if lines.levels().0 { break; }
+        lines.delay();
+    }
+    if !lines.levels().0 { lines.sda(true); return false; }
+    lines.delay();
+    lines.sda(true);
+    lines.delay();
+    lines.levels() == (true, true)
+}

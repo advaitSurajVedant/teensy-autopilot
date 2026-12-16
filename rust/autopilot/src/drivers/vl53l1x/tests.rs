@@ -8,8 +8,11 @@ use crate::testkit::board::run_i2c;
 use crate::testkit::prelude::*;
 
 crate::cases!("drivers/vl53l1x":
+    boot_ready_bit_allows_other_status_flags,
+    waits_after_reset_release_before_i2c,
     boots_configures_and_measures,
     missing_sensor_faults_and_retries,
+    calibration_yields_and_times_out,
     board_test_passes_on_a_fake_chip;
     on_board: measures_a_distance,
 );
@@ -20,6 +23,32 @@ struct Chip {
     regs: [u8; 512],
     distance_mm: u16,
     range_status: u8,
+}
+
+fn calibration_yields_and_times_out() -> TestResult {
+    let mut chip = Chip::new(300);
+    let reads = Cell::new(0);
+    let mut bus = FakeI2c::new(|a, w, r| {
+        let ok = chip.handle(a, w, r);
+        if w == [0, 0x31] && !r.is_empty() {
+            reads.set(reads.get() + 1);
+            // Eventually ready so the old blocking implementation fails the
+            // assertion instead of hanging the PC test indefinitely.
+            if reads.get() < 20 { r[0] ^= 1; }
+        }
+        ok
+    });
+    let pin = Cell::new(true);
+    let mut dev = Vl53l1x::new(FakePin(&pin));
+    dev.begin(ms(0));
+    dev.poll(&mut bus, ms(10)); // release reset
+    dev.poll(&mut bus, ms(15)); // boot and begin calibration
+    ensure!(reads.get() <= 1, "initialization busy-waits for data ready");
+    dev.poll(&mut bus, ms(20));
+    dev.poll(&mut bus, ms(600));
+    ensure_eq!(dev.health.state(), crate::core::HealthState::Fault);
+    ensure!(!pin.get(), "failed calibration returns to reset");
+    Ok(())
 }
 
 impl Chip {
@@ -118,7 +147,7 @@ fn measures_a_distance(board: &mut Board) -> TestResult {
     });
     ensure!(
         range.health.state() != crate::core::HealthState::Fault,
-        "VL53L1X never booted: check 0x29 on the bus and XSHUT on pin 32"
+        "VL53L1X initialization failed; last boot register {:?} (None = bus read failed); inspect I2C errors before assuming wiring", range.last_boot_status()
     );
     ensure!(valid >= 5, "{valid} valid readings (last status {}): nothing in range?", last.status);
     ensure!((10..4000).contains(&last.distance_mm), "{} mm", last.distance_mm);
@@ -128,4 +157,32 @@ fn measures_a_distance(board: &mut Board) -> TestResult {
 fn board_test_passes_on_a_fake_chip() -> TestResult {
     let mut chip = Chip::new(500);
     simulate(|addr, w, r| chip.handle(addr, w, r)).run(measures_a_distance)
+}
+
+fn waits_after_reset_release_before_i2c() -> TestResult {
+    let reads = Cell::new(0);
+    let mut bus = FakeI2c::new(|_, _, _| { reads.set(reads.get() + 1); false });
+    let pin = Cell::new(true);
+    let mut dev = Vl53l1x::new(FakePin(&pin));
+    dev.begin(ms(0));
+    dev.poll(&mut bus, ms(10));
+    dev.poll(&mut bus, ms(10));
+    dev.poll(&mut bus, ms(14));
+    ensure!(reads.get() == 0, "queried sensor before 5 ms boot settling");
+    dev.poll(&mut bus, ms(15));
+    ensure_eq!(reads.get(), 1);
+    Ok(())
+}
+
+fn boot_ready_bit_allows_other_status_flags() -> TestResult {
+    let mut chip = Chip::new(500);
+    chip.regs[0xE5] = 3; // boot-ready bit plus an unrelated status bit
+    let mut bus = FakeI2c::new(|a, w, r| chip.handle(a, w, r));
+    let pin = Cell::new(true);
+    let mut dev = Vl53l1x::new(FakePin(&pin));
+    dev.begin(ms(0));
+    let mut t = ms(0);
+    for _ in 0..30 { t = dev.poll(&mut bus, t); }
+    ensure!(dev.slot.take().is_some(), "boot-ready flag was ignored");
+    Ok(())
 }

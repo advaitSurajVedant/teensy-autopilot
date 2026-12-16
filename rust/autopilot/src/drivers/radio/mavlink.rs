@@ -134,7 +134,7 @@ enum ParseState {
 /// know (no CRC_EXTRA) are counted and skipped.
 pub struct Parser {
     state: ParseState,
-    buf: [u8; MAX_FRAME],
+    buf: [u8; MAX_FRAME + 13],
     have: usize,
     need: usize,
     v2: bool,
@@ -146,7 +146,7 @@ impl Default for Parser {
     fn default() -> Self {
         Self {
             state: ParseState::Idle,
-            buf: [0; MAX_FRAME],
+            buf: [0; MAX_FRAME + 13],
             have: 0,
             need: 0,
             v2: true,
@@ -201,6 +201,12 @@ impl Parser {
     }
 
     fn finish(&mut self) -> Option<Frame> {
+        // No signing key/replay verifier is implemented. Consume signed frames
+        // completely, but never deliver unverified commands to the application.
+        if self.v2 && self.buf[2] & 1 != 0 {
+            self.unknown += 1;
+            return None;
+        }
         let len = self.buf[1] as usize;
         let (header, msgid, sysid, compid) = if self.v2 {
             let id = u32::from_le_bytes([self.buf[7], self.buf[8], self.buf[9], 0]);

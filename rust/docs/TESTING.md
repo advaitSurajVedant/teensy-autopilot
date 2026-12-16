@@ -40,7 +40,7 @@ against the real hardware: the sensor answers, its numbers make sense, the timin
 | drivers/bno085 | `gives_a_unit_quaternion` | BNO085, board still |
 | drivers/ms4525do | `reads_still_air` | MS4525DO, pitot out of drafts |
 | drivers/vl53l1x | `measures_a_distance` | VL53L1X + XSHUT, something 10 cm - 2 m away |
-| drivers/gps | `module_sends_nmea` | GPS on Serial1 (no satellites needed) |
+| drivers/gps | `module_sends_nmea` | GPS on Serial2 (no satellites needed) |
 | drivers/radio | `receives_rc_from_the_transmitter` | ELRS receiver, transmitter bound |
 | platform/clock | 3 tests: µs clock vs CPU cycles, delays | nothing |
 | platform/servo_pwm | `pulses_have_the_right_width_and_rate` | **nothing on output 1: unplug the ESC** |
@@ -160,6 +160,12 @@ Firmware-only parts (hardware glue in `firmware/src/platform/`) only have on_boa
 `firmware/src/bin/selftest.rs`), asks it which tests match, shows what hardware they need,
 sends `run <filter>` and prints each result as it arrives:
 
+All upload paths (including direct PlatformIO and `tools/bench.py`) try the loader
+up to three times, waiting three seconds between failures. Each loader attempt
+times out after 30 seconds; if all three wait for the board, press its program
+button. A successful upload still needs a serial `#hello,selftest,...` response
+to prove that the application booted.
+
 ```
 PASS  control/pid          p_i_d_terms                                           0.01 ms
 FAIL  drivers/ms5611       reads_room_pressure                          [board]  500.12 ms
@@ -188,3 +194,27 @@ The selftest firmware's console can also be used by hand (any serial monitor, 11
   python tools/test.py control --board --no-upload --port /dev/pts/N
   ```
 - `tools/sim_pty.py` + `examples/sim_bench_baro.rs` do the same for the bench tool.
+
+## Hardware bring-up findings (2026-11-30)
+
+- RTIC already owns peripheral instances: pass `cx.device` into board setup.
+  Taking BSP instances a second time panics before USB starts.
+- USB enumeration alone is not a successful boot check. The imxrt-usbd bulk
+  endpoints need `bus.configure()` when the device enters Configured; verify a
+  serial `hello` response after upload. Windows may briefly advertise a stale COM port.
+- BSP PERCLK is 1 MHz, not 24 MHz. Clock tests compare GPT against DWT. PWM edges
+  use absolute deadlines so interrupt/reload overhead does not accumulate.
+- I2C scans use address-only writes. Byte reads can consume sensor packets.
+  Recovery resets LPI2C while preserving its timings and waits for bus idle.
+- BNO085's 276-byte startup advertisement must be drained, even though it exceeds
+  the report buffer. Reads use 28 payload bytes plus the repeated SHTP header.
+  This fixes packet handling, but arbitration errors persist on the actual board.
+  [Adafruit documents BNO085 / i.MX RT10xx I2C timing limitations](https://learn.adafruit.com/i2c-addresses/troublesome-chips).
+- VL53L1X calibration polls with a 500 ms deadline instead of calling ULD's
+  unbounded data-ready loop. The hardware still needs to acknowledge at 0x29.
+- SD acquisition has a two-second deadline. The console runs above the SD task
+  so an absent card cannot stall diagnostics for tens of seconds.
+- `--auto` records the initial still/system phases. Physical target placement and
+  rotation phases still require an operator; skipped phases are not verification.
+- GPS uses Serial2: module TX -> Teensy 7, module RX -> Teensy 8, common ground.
+  Pins 0/1 now belong to the future radio and are not the GPS input.

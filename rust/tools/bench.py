@@ -41,7 +41,7 @@ from bench_plans import PLANS  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 PARAM_PREFIX = {"baro": "baro.", "imu": "imu.", "airspeed": "air.", "range": "range.", "gps": "gps.",
-                "radio": "radio.", "sd": "sd.", "pwm": "pwm.", "system": ""}
+                "radio": "radio.", "sd": "sd.", "sd_spi": "sd.", "pwm": "pwm.", "system": ""}
 
 
 def git_state():
@@ -55,10 +55,8 @@ def git_state():
 
 
 def upload(env):
-    print(f"Building and uploading '{env}' with PlatformIO ...")
-    r = subprocess.run(["pio", "run", "-e", env, "-t", "upload"], cwd=ROOT)
-    if r.returncode:
-        raise SystemExit("Upload failed (press the Teensy's button if the loader is waiting).")
+    from firmware_upload import upload_firmware
+    upload_firmware(env)  # retries shared with test.py and direct pio uploads
 
 
 def echo_new(link, shown):
@@ -286,4 +284,5 @@ def main():
 
 
 if __name__ == "__main__":
+    sys.stdout.reconfigure(errors="backslashreplace")
     sys.exit(main())

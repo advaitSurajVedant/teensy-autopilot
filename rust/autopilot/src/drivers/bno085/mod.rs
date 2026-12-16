@@ -9,7 +9,8 @@
 //!
 //! SHTP packets: 4-byte header {len lo, len hi (bit 15 = continuation), channel, seq}.
 //! Over I2C a read always starts at the header, so we read the header first to
-//! learn the length, then read the whole packet.
+//! learn the length, then consume the payload in 28-byte chunks (each I2C read
+//! repeats a 4-byte header). Drain oversized boot advertisements completely.
 
 pub mod shtp;
 
@@ -127,7 +128,13 @@ impl Bno085 {
         } else {
             shtp::ROTATION_VECTOR
         };
-        self.send(
+        let inactive = if self.config.game_rotation != 0 {
+            shtp::ROTATION_VECTOR
+        } else {
+            shtp::GAME_ROTATION_VECTOR
+        };
+        // SH-2 keeps enabled reports alive across configuration changes.
+        self.send(bus, CHANNEL_CONTROL, &shtp::set_feature(inactive, 0)) && self.send(
             bus,
             CHANNEL_CONTROL,
             &shtp::set_feature(rotation, interval_us),
@@ -150,12 +157,28 @@ impl Bno085 {
         if len <= 4 {
             return Ok(None);
         }
-        let n = len.min(MAX_READ);
-        bus.read(self.address(), &mut buf[..n]).map_err(|_| ())?;
+        // Bound work even if a corrupted header claims a huge packet. The real
+        // boot advertisement is 276 bytes, larger than our report buffer.
+        if len > 1024 {
+            return Err(());
+        }
+        let mut remaining = len - 4;
+        let mut offset = 4;
+        buf[..4].copy_from_slice(&header);
+        while remaining > 0 {
+            let count = remaining.min(28);
+            let mut chunk = [0u8; 32];
+            bus.read(self.address(), &mut chunk[..count + 4]).map_err(|_| ())?;
+            if len <= MAX_READ {
+                buf[offset..offset + count].copy_from_slice(&chunk[4..4 + count]);
+            }
+            offset += count;
+            remaining -= count;
+        }
         if continuation || len > MAX_READ {
             return Ok(Some((0xFF, 0))); // part of a big packet we don't need (e.g. advertisement)
         }
-        Ok(Some((channel, n - 4)))
+        Ok(Some((channel, len - 4)))
     }
 
     fn retry_later(&mut self, now: Instant) {
@@ -234,15 +257,18 @@ impl Bno085 {
 
     fn handle_reports(&mut self, payload: &[u8], now: Instant) {
         for report in shtp::Reports::new(payload) {
-            self.last_report = now;
             match report {
                 Report::Gyro { x, y, z } => self.gyro = [x, y, z],
-                Report::Rotation { w, x, y, z, status } => {
+                Report::Rotation { w, x, y, z, status, game } => {
+                    if game != (self.config.game_rotation != 0) {
+                        continue; // old-mode samples may already be queued
+                    }
                     let norm2 = w * w + x * x + y * y + z * z;
                     if !(0.81..1.21).contains(&norm2) {
                         self.health.error(10);
                         continue;
                     }
+                    self.last_report = now; // gyro/invalid/old-mode traffic is not orientation
                     let s = ImuSample {
                         t: now,
                         qw: w,
@@ -277,6 +303,15 @@ impl I2cDevice for Bno085 {
         } else {
             Step::Reset
         };
+        self.last_report = now;
+    }
+
+    /// Console restart: always the full soft reset + configure (`begin` on a
+    /// running IMU only re-sends the report settings, which fixes nothing).
+    fn restart(&mut self, now: Instant) {
+        self.health.starting(now);
+        self.next = now;
+        self.step = Step::Reset;
         self.last_report = now;
     }
 }

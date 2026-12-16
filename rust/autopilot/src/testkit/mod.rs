@@ -120,7 +120,12 @@ impl Fail {
 
 impl fmt::Display for Fail {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}:{}: failed `{}`", self.file, self.line, self.check)?;
+        // rustc's file!() uses host separators, even for cross-compiled firmware.
+        // Keep diagnostic paths identical in PC and board reports.
+        for ch in self.file.chars() {
+            f.write_char(if ch == '\\' { '/' } else { ch })?;
+        }
+        write!(f, ":{}: failed `{}`", self.line, self.check)?;
         if !self.detail.is_empty() {
             write!(f, ": {}", self.detail)?;
         }

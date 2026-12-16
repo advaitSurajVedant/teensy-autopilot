@@ -80,7 +80,7 @@ mod app {
     fn init(cx: init::Context) -> (Shared, Local) {
         // PARAMS.TXT is read before the buses are set up, so reboot-only
         // params from the card (i2c.hz, radio.baud, ...) take effect.
-        let (b, (sd, store, boot_report, boot_applied)) = board::init_with(|pins| {
+        let (b, (sd, store, boot_report, boot_applied)) = board::init_with(cx.device, |pins| {
             let mut store = SettingsStore::new(Settings::default());
             let mut sd = SdLogger::new(pins);
             let mut report = Collect::default();
@@ -136,11 +136,11 @@ mod app {
     fn pwm_irq(_: pwm_irq::Context) {
         servo_pwm::on_interrupt();
     }
-    #[task(binds = LPUART6, priority = 4)]
+    #[task(binds = LPUART4, priority = 4)]
     fn gps_irq(_: gps_irq::Context) {
         uart::on_interrupt(uart::Port::Gps);
     }
-    #[task(binds = LPUART4, priority = 4)]
+    #[task(binds = LPUART6, priority = 4)]
     fn radio_irq(_: radio_irq::Context) {
         uart::on_interrupt(uart::Port::Radio);
     }
@@ -163,7 +163,7 @@ mod app {
         #[task(shared = [settings, sensors, health, requests, logs], local = [gps_uart], priority = 2)]
         async fn gps(cx: gps::Context);
 
-        #[task(shared = [settings, events, vehicle, health, requests, logs], priority = 1)]
+        #[task(shared = [settings, events, vehicle, health, requests, logs], priority = 2)]
         async fn console_task(cx: console_task::Context);
 
         #[task(shared = [settings, requests, logs], local = [sd, boot_report, boot_applied], priority = 1)]

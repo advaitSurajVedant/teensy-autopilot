@@ -99,8 +99,10 @@ enum Step {
     Reset,
     ReadProm,
     StartTemperature,
+    WaitTemperature,
     ReadTemperature,
     StartPressure,
+    WaitPressure,
     ReadPressure,
 }
 
@@ -168,8 +170,9 @@ impl Ms5611 {
 
     fn read_adc<B: I2c>(&self, bus: &mut B) -> Option<u32> {
         let mut raw = [0u8; 3];
-        bus.write_read(self.config.address as u8, &[READ_ADC], &mut raw)
-            .ok()?;
+        // Match the TE reference driver: STOP after selecting the ADC, then read.
+        bus.write(self.config.address as u8, &[READ_ADC]).ok()?;
+        bus.read(self.config.address as u8, &mut raw).ok()?;
         let v = (raw[0] as u32) << 16 | (raw[1] as u32) << 8 | raw[2] as u32;
         (v != 0).then_some(v)
     }
@@ -187,9 +190,8 @@ impl Ms5611 {
             Step::ReadProm => {
                 for i in 0..8 {
                     let mut raw = [0u8; 2];
-                    if bus
-                        .write_read(a, &[READ_PROM + 2 * i as u8], &mut raw)
-                        .is_err()
+                    if bus.write(a, &[READ_PROM + 2 * i as u8]).is_err()
+                        || bus.read(a, &mut raw).is_err()
                     {
                         return self.give_up(now);
                     }
@@ -205,6 +207,11 @@ impl Ms5611 {
                 if bus.write(a, &[CONVERT_D2 + self.osr_offset]).is_err() {
                     return self.fail(now);
                 }
+                self.step = Step::WaitTemperature;
+            }
+            Step::WaitTemperature => {
+                // poll(now) timestamps precede the blocking I2C write. Start
+                // conversion timing on the next poll, after that write finished.
                 self.step = Step::ReadTemperature;
                 self.wait(now, self.conversion);
             }
@@ -220,6 +227,9 @@ impl Ms5611 {
                 if bus.write(a, &[CONVERT_D1 + self.osr_offset]).is_err() {
                     return self.fail(now);
                 }
+                self.step = Step::WaitPressure;
+            }
+            Step::WaitPressure => {
                 self.step = Step::ReadPressure;
                 self.wait(now, self.conversion);
             }

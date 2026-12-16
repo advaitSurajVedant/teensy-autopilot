@@ -23,7 +23,7 @@ once, then six tasks each loop forever at their own rate. Higher priority preemp
 | sensors | 2 | when an I2C device is due | I2C bus + 4 devices | `flight/tasks/sensors.rs` |
 | radio | 2 | every 2 ms | ELRS UART, telemetry | `flight/tasks/radio.rs` |
 | gps | 2 | every 10 ms | GPS UART | `flight/tasks/gps.rs` |
-| console | 1 | every 5 ms | USB console, log output, health | `flight/tasks/console.rs` |
+| console | 2 | every 5 ms | USB console, log output, health | `flight/tasks/console.rs` |
 | sd | 1 | every 20 ms | SD card | `flight/tasks/sd.rs` |
 
 Task files only schedule and move data: wait, copy shared data in, call the autopilot
@@ -89,8 +89,9 @@ holds the disarmed values. It depends on the servos, not on the control algorith
 1. **One owner per bus.** The I2C bus belongs to the sensors task (through the I2C
    manager), each UART to its task, the SD card to the sd task. Drivers are only called
    by their owner, so they need no locks.
-2. **Drivers never block.** Multi-step sequences (reset → wait → configure) are state
-   machines; each `poll()` does a few transactions and returns.
+2. **Driver steps are bounded.** Multi-step sequences (reset → wait → configure) are state
+   machines; each `poll()` does a few synchronous, timeout-bounded bus transactions
+   and returns. Conversion waits belong between polls, not in busy loops.
 3. **Drivers don't know about tasks, logging or each other.** A driver keeps a copy of
    its config (`configure()`), gets `now`, publishes samples into a `Slot`.
 4. **Time is µs.** `Instant` (since boot, u64, never wraps) and `Duration` are separate
@@ -153,5 +154,7 @@ tests against the real hardware. One command for all of it: `python tools/test.p
 The selftest firmware gets more ITCM than the flight firmware (320 KB vs 192 KB, set in
 `firmware/build.rs`) because it carries every test. The flight firmware's code is about
 174 KB of its 192 KB: if it outgrows that, give it more ITCM the same way.
+
+See [EXTENDING_THE_AUTOPILOT.md](EXTENDING_THE_AUTOPILOT.md) for the file-level change map and proposed incremental restructuring.
 
 See also: [CONTROL.md](../../docs/CONTROL.md), [PARAMETERS.md](../../docs/PARAMETERS.md), [LOG_FORMAT.md](../../docs/LOG_FORMAT.md), [TASKS.md](../../docs/TASKS.md), [DRIVERS.md](../../docs/DRIVERS.md).

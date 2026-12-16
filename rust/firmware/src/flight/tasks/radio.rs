@@ -41,6 +41,7 @@ pub async fn radio(mut cx: Context<'_>) {
         }
         if cx.shared.requests.lock(|r| r.take_restart(Dev::Radio)) {
             radio.begin(uart, now);
+            cx.shared.rc.lock(|rc| *rc = None);
         }
 
         // Incoming: RC, and ground-station requests (parameters, arm/disarm).
