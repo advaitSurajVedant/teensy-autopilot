@@ -1,162 +1,100 @@
-# Architecture (Rust / RTIC)
+# Architecture
 
-Two crates, one rule: **only `firmware` touches hardware.** Everything that decides
-anything is in `autopilot`, a `no_std` library that also runs in `cargo test`.
+There are two crates. `autopilot` makes every decision and has no hardware in it, so it runs on a PC. `firmware` is
+everything that touches the Teensy.
 
 ```
-firmware/   bin/flight.rs (task table) ── flight/tasks/*.rs (one loop each) ── platform/ (registers)
-                │ calls
-autopilot/  app/ (the cycle) ── estimation/ modes/ control/ outputs/ ── drivers/ services/ core/
+firmware/   bin/flight.rs (tasks and shared data) -> flight/tasks/*.rs (one loop each) -> platform/ (hardware)
+                | calls
+autopilot/  app/ (one control cycle) -> estimation/ modes/ control/ outputs/       drivers/ services/ core/
 ```
 
-## What runs on the Teensy
+## Tasks
 
-`firmware/src/bin/flight.rs` is the program. RTIC generates `main()`; `init()` runs
-once, then six tasks each loop forever at their own rate. Higher priority preempts lower.
+`firmware/src/bin/flight.rs` is the program. [RTIC](https://rtic.rs) starts six tasks, and each one loops forever at
+its own rate. A higher priority interrupts a lower one.
 
-| task | prio | runs | owns | file |
-|---|---|---|---|---|
-| PIT irq | 5 | every servo edge | servo pins | `platform/servo_pwm/` |
-| UART irqs | 4 | every byte | UART buffers | `platform/uart.rs` |
-| USB irq | 3 | on USB events | USB stack | `platform/usb.rs` |
-| **control** | 3 | `sys.loop_hz` (100 Hz) | the autopilot, servo pulses | `flight/tasks/control.rs` |
-| sensors | 2 | when an I2C device is due | I2C bus + 4 devices | `flight/tasks/sensors.rs` |
-| radio | 2 | every 2 ms | ELRS UART, telemetry | `flight/tasks/radio.rs` |
-| gps | 2 | every 10 ms | GPS UART | `flight/tasks/gps.rs` |
-| console | 2 | every 5 ms | USB console, log output, health | `flight/tasks/console.rs` |
-| sd | 1 | every 20 ms | SD card | `flight/tasks/sd.rs` |
+| Task | Priority | Runs | Owns |
+|---|---|---|---|
+| servo timer interrupt | 5 | at every pulse edge | the servo pins |
+| serial port interrupts | 4 | on every byte | the GPS and radio buffers |
+| USB interrupt | 3 | on USB events | USB |
+| **control** | 3 | 100 times a second (`sys.loop_hz`) | the control loop |
+| sensors | 2 | when the next I2C sensor is due | the I2C bus and its four sensors |
+| radio | 2 | every 2 ms | the receiver and telemetry |
+| gps | 2 | every 10 ms | the GPS |
+| console | 2 | every 5 ms | USB commands, log output, health reports |
+| sd | 1 | every 20 ms | the SD card |
 
-Task files only schedule and move data: wait, copy shared data in, call the autopilot
-crate, copy results out. The shared data is declared in `flight.rs` (`#[shared]`), and
-each task lists what it touches, so RTIC checks at compile time that nothing is shared
-without a lock.
+Tasks only share what's under `#[shared]` in `flight.rs`. Each task lists what it uses, and the compiler refuses
+anything that's shared without a lock. A lock holds up every other task that uses the same data, so copy what you need
+and let go. Never read or write a device inside one.
 
-## The main loop
+## The control loop
 
-`flight/tasks/control.rs`, every 1/`sys.loop_hz`:
+`flight/tasks/control.rs`, 100 times a second:
 
 ```rust
-let input = io::read_inputs(...);                 // latest samples, RC, arm requests
-let out = autopilot.step(&settings.autopilot, &input, now);
+let input = io::read_inputs(...);                          // copy the latest samples, sticks and arm requests
+let out = autopilot.step(&settings.autopilot, &input, now); // decide
 servo_pwm::write_all(&out.pulses);
-io::publish(&out, ...);                           // vehicle state -> telemetry, logs
+io::publish(&out, ...);                                     // for telemetry and the log
 ```
 
-## One autopilot cycle
-
-`Autopilot::step()` (`autopilot/src/app/autopilot.rs`) wires the stages; each stage is
-its own module:
-
-```
-sensors ─▶ estimation ─▶ vehicle state ──────────┐
-RC ─────▶ modes (events + rule table) ─▶ mode ───┤
-RC ─────▶ sticks ───────────────────────▶ pilot ─┴▶ control ─▶ actuators ─▶ outputs ─▶ µs pulses
-```
-
-| stage | module | interface | today |
-|---|---|---|---|
-| estimation | `estimation/` | `trait Estimator` | `AhrsEstimator` (BNO085 fusion + baro + airspeed) |
-| modes | `modes/` | `rules.rs` table | Boot → Preflight → Disarmed → Manual / Stabilize / Failsafe |
-| control | `control/` | `trait Control` | `Layered<StandardLaws, SurfaceMixer>` |
-| outputs | `outputs/` | function | servo calibration, disarmed values |
-
-The algorithms are type aliases at the top of `autopilot.rs`:
+`Autopilot::step()` runs the stages described in [CONTROL.md](../../docs/CONTROL.md). Two of them can be swapped by
+changing one line at the top of `autopilot/src/app/autopilot.rs`:
 
 ```rust
 pub type FlightEstimator = AhrsEstimator;
 pub type FlightControl = Layered<StandardLaws, SurfaceMixer>;
 ```
 
-Each trait has `type Config`, so swapping an algorithm swaps its parameters too.
-
-### Control is one stage
-
-The autopilot only sees `Control`: mode + vehicle state + pilot input → one `Actuator`
-per channel (`Off`, `Centered(-1..1)`, `Range(0..1)` or an exact `Pulse(µs)`).
-
-- `Layered<L, M>` is the two-layer version: a `ControlLaw` (per mode: manual, stabilize,
-  failsafe) gives an `AxisCommand` (roll/pitch/yaw/throttle), a `Mixer` maps it onto
-  channels by `outN.func`.
-- A combined algorithm (one that allocates surfaces itself) implements `Control`
-  directly. `control/layered/tests.rs` has a small example
-  (`a_single_algorithm_plugs_into_the_same_place`).
-
-`outputs` turns actuator demands into pulse widths with each channel's calibration and
-holds the disarmed values. It depends on the servos, not on the control algorithm.
+`Layered` is a control law plus a mixer. An algorithm that does both at once implements `Control` directly. There's a
+small example in `control/layered/tests.rs` (`a_single_algorithm_plugs_into_the_same_place`).
 
 ## Rules the code follows
 
-1. **One owner per bus.** The I2C bus belongs to the sensors task (through the I2C
-   manager), each UART to its task, the SD card to the sd task. Drivers are only called
-   by their owner, so they need no locks.
-2. **Driver steps are bounded.** Multi-step sequences (reset → wait → configure) are state
-   machines; each `poll()` does a few synchronous, timeout-bounded bus transactions
-   and returns. Conversion waits belong between polls, not in busy loops.
-3. **Drivers don't know about tasks, logging or each other.** A driver keeps a copy of
-   its config (`configure()`), gets `now`, publishes samples into a `Slot`.
-4. **Time is µs.** `Instant` (since boot, u64, never wraps) and `Duration` are separate
-   types, so ms/µs mix-ups don't compile. Parameters keep human units (`*_ms`, `*_hz`)
-   and convert where they're used. Logs stamp every line `t_us`.
-5. **Everything tunable is a parameter.** Defined next to the field it controls with
-   `impl_params!` (name, range, help, LIVE / RESTART / REBOOT). The console, MAVLink and
-   PARAMS.TXT all use the same list.
+1. **One owner per bus.** Only the task that owns a bus calls its drivers, so drivers need no locks.
+2. **A driver never waits.** Each `poll()` does one short step and says when it wants to be called again.
+3. **Drivers know nothing else.** They get the time and a bus, and publish samples. They don't log, and they don't
+   call each other. That's why the same driver runs in the flight firmware, the bench firmware and the tests.
+4. **Time is in microseconds.** `Instant` and `Duration` are types, so mixing up units doesn't compile.
+5. **Everything tunable is a parameter**, defined next to the field it sets (`impl_params!`). The console, the radio
+   and `PARAMS.TXT` all use that one list.
 
-## The I2C manager
+## The I2C bus
 
-`autopilot/src/drivers/i2c/`. One instance owns the bus; drivers implement
-`I2cDriver` and say when they next want it:
+`autopilot/src/drivers/i2c/` runs the four sensors. It calls whichever one is due and lets the task sleep until the
+next one. It also counts transactions and errors per sensor (the `i2c` log stream), restarts one sensor without
+touching the others, and scans the bus.
 
-```rust
-fn poll(&mut self, bus: &mut B, now: Instant) -> Instant;   // "read the conversion in 9 ms"
+### I2C timing
+
+The BNO085 and the VL53L1X didn't work with the timing the board library uses by default. They do with the timing of
+Arduino's `Wire`, so `platform/i2c.rs` and `board.rs` copy that: a 24 MHz clock, the same bit timing, filters and
+pull-ups, and a 15 ms limit on how long a sensor may hold the clock low.
+
+- **Don't use the library's `board::lpi2c`.** It assumes an 8 MHz clock.
+- Only 100 and 400 kHz have timings.
+- An upload can reset the Teensy in the middle of a transfer and leave a sensor holding the bus. When the bus is
+  stuck, the firmware clocks SCL until the sensor lets go.
+- `python tools/test.py platform/i2c --board` reads the settings back and checks them.
+
+## Memory
+
+The code runs from fast memory (ITCM). `flight` and `bench` have 192 KB of it, and **the flight firmware already uses
+about 189 KB.** When it stops fitting, the linker says:
+
+```
+error: section '.text' will not fit in region 'ITCM': overflowed by 6508 bytes
 ```
 
-`run()` polls whichever devices are due, earliest first, and returns when the next one
-is due; the sensors task sleeps until then (100 µs resolution). It also:
+Then change one line in `firmware/build.rs`, so `flight` uses the same layout as the `selftest` firmware (320 KB for
+code):
 
-- charges every transaction and error to the device that made it, and times each poll
-  (`i2c` log stream: transactions, errors, worst poll µs, bus load %);
-- refuses two devices on one address (`check()`);
-- restarts a device by name (`restart imu`) without touching the others;
-- scans the bus (`i2c scan` on the console).
+```rust
+println!("cargo:rustc-link-arg-bin=flight=-Tselftest_link.x");   // was -Tt4link.x
+```
 
-UART devices have one owner each and need no scheduling; the port counts bytes,
-overruns and errors (`uart` log stream).
-
-## Logging
-
-Every line is CSV: `<stream>,<t_us>,<fields...>`. `#schema` lines name the fields;
-`#cmd` / `#param_set` lines record every console command and change. The same lines
-go to USB and to `LOGnnnn.CSV` on the SD card. `tools/bench.py` reads them.
-
-## RTIC
-
-No homemade RTOS: [RTIC 2](https://rtic.rs) runs tasks on interrupt priorities and
-proves at compile time that shared data is locked correctly. Task sleeps use SysTick at
-10 kHz; time comes from GPT2 (1 µs).
-
-| platform file | what |
-|---|---|
-| `i2c.rs` | LPI2C1 at 100/400 kHz, pin-low timeout, recovery after errors |
-| `uart.rs` | interrupt-driven RX/TX ring buffers, traffic counters |
-| `usb.rs` | USB CDC serial; opening it at 134 baud reboots into the bootloader (upload without the button) |
-| `servo_pwm/` | 12 servo outputs on any pins: PIT-timed edges from `FrameScheduler` |
-| `sd.rs` | the SD logger and PARAMS.TXT, FAT16/FAT32 via `embedded-sdmmc` |
-| `sdio.rs` | the card itself over 4-bit SDIO (uSDHC1). The protocol is in `autopilot/src/drivers/sdio/` |
-| `sd_spi.rs` | the older bit-banged SPI card driver, only with `--features sd-spi` |
-| `clock/` | `now()`: the µs clock |
-
-## Parts and tests
-
-Every part is a folder with the same two files: `mod.rs` (what it does in its top
-comment, its `Config`, the code) and `tests.rs` (its tests). The tests run on the PC
-(`cargo test`) and, unchanged, on the Teensy (the `selftest` firmware), and drivers add
-tests against the real hardware. One command for all of it: `python tools/test.py <part>
-[--board]`. [TESTING.md](TESTING.md) explains it; [PARTS.md](PARTS.md) lists every part.
-
-The selftest firmware gets more ITCM than the flight firmware (320 KB vs 192 KB, set in
-`firmware/build.rs`) because it carries every test. The flight firmware's code is close to its
-192 KB: if it outgrows that, give it more ITCM the same way.
-
-See [EXTENDING_THE_AUTOPILOT.md](EXTENDING_THE_AUTOPILOT.md) for the file-level change map and proposed incremental restructuring.
-
-See also: [CONTROL.md](../../docs/CONTROL.md), [PARAMETERS.md](../../docs/PARAMETERS.md), [LOG_FORMAT.md](../../docs/LOG_FORMAT.md), [TASKS.md](../../docs/TASKS.md), [DRIVERS.md](../../docs/DRIVERS.md).
+The selftest firmware has run on the board with that layout. The flight firmware links with it, but hasn't been run
+that way.

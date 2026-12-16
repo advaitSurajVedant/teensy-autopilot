@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 from typing import Callable
 
 I2C_WIRING = ["SDA -> Teensy pin 18, SCL -> pin 19, GND -> GND",
-              "Unplug every other I2C device so only this one is on the bus"]
+              "The other I2C sensors can stay plugged in. If the test fails, unplug them to rule them out"]
 
 
 @dataclass

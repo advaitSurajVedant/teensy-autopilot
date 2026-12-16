@@ -1,40 +1,33 @@
-# Radio lab (two XR1s, keyboard handset, messages both ways)
+# Arduino test programs
 
-Normally you use this through the **test bench** (`tools/test_bench.bat`, firmware in
-`../test_bench`), which runs the same radio code plus every sensor and the SD card.
-This folder is the radio-only build of the same code (`../test_bench/src/radio_lab.h`),
-handy if the sensor libraries ever fail to build.
+Small C++ programs for the Teensy, separate from the flight firmware. None of them drives the servo outputs.
 
-The Teensy plays both ends of the ExpressLRS link:
-
-| Teensy role | port | radio |
+| Folder | What it does | How to run it |
 |---|---|---|
-| handset | Serial4, pins 16 (RX4) / 17 (TX4), 400k baud | XR1 A, flashed RX-as-TX (full duplex) |
-| flight controller | Serial1, pins 0 (RX1) / 1 (TX1), 420k baud | XR1 B, receiver |
+| `test_bench` | Every sensor, both XR1 radios and the SD card in one firmware. The dashboard shows it. | **Upload firmware** in the dashboard (`tools/test_bench.py`) |
+| `sd_check` | Says whether the SD card and the slot work, without the Rust firmware | double-click `run.bat`, or `pio run -t upload` and `pio device monitor` in its folder |
+| `elrs_loopback` | Tests two XR1s against each other ([guide](elrs_loopback/README.md)) | `flash_xr1s.py` or `upload.bat` in its folder |
+| `elrs_bridge` | Lets the PC reach an XR1 through the Teensy. `flash_xr1s.py` uploads it. | |
+| `radio_lab` | `test_bench` with only the radio part, for when the sensor libraries don't build | `pio run -t upload` in its folder, then open the dashboard |
 
-Wiring is the same as the loopback test (`../elrs_loopback/README.md`).
+`test_bench/src/` has copies of the drivers and control code from `cpp/src/`. If you change one, change both.
 
-## What you can do
+## The radio in the dashboard
 
-- **Fly with the keyboard** (Mode 2, like the RadioMaster Pocket): W/S throttle (stays put),
-  A/D yaw, arrows pitch/roll (spring back), Shift = half throw, 1-4 flip SA/SB/SC/SD,
-  Space = SE (momentary), `[` `]` = S1 pot, Esc = throttle 0 + all switches off.
-  The blue dot is what you send, the orange ring is what XR1 B actually delivered.
-- **Watch the flight software react**: with the test bench firmware the received channels feed
-  the rough V0 pipeline (pipeline.h: estimator, then the controller picked by SB). It drives no
-  outputs; the Radio tab shows your sticks next to the controller's output. Its mode
-  (MANUAL / STABILIZE / FAILSAFE) goes down as flight-mode telemetry.
-- **Send text up** (handset -> receiver): CRSF extended frames to the FC address (0xC8);
-  ELRS forwards those over the air. The FC side answers `led on|off|blink` (Teensy LED),
-  `echo <text>` and `status`.
-- **Send text down** (FC -> handset) as telemetry, and **ping** for exact up/down latency
-  (both ends share the Teensy's clock).
+`test_bench` plays both ends of the radio link, for trying it without a Pocket:
 
-ELRS sends 12 channels in its normal modes: ch1-4 at full resolution, ch5 (AUX1) as
-on/off, ch6-12 at lower resolution. Text over the air is slow (tens to a few hundred
-bytes/s, depending on packet rate and telemetry ratio), so short messages take a few
-hundred ms; that's normal.
+| Teensy plays | Port | Radio |
+|---|---|---|
+| the handset | Serial4, pins 16 (RX) and 17 (TX), 400k baud | XR1 A, flashed as a transmitter |
+| the flight controller | Serial1, pins 0 (RX) and 1 (TX), 420k baud | XR1 B, the normal receiver |
 
-Serial protocol (PC <-> Teensy, one line each), if you want to script it:
-`rc <12 us values>`, `up <text>`, `down <text>`, `ping`, `tx on|off`, `hello`; replies start
-with `#rx`, `#link`, `#msg`, `#ping`, `#fm`, `#fc`, `#sent`, `#failsafe`.
+In the Radio tab:
+
+- **Keys:** W/S throttle, A/D yaw, arrows pitch and roll, Shift for half throw, 1 to 4 for switches SA to SD, Space for
+  SE, Esc for throttle 0 and all switches off. The blue dot is what you send, the orange ring is what arrived.
+- **The received sticks** also go through the C++ estimator and controller. You can see what it would command, but it
+  drives nothing.
+- **Messages:** text sent up can be `led on`, `led off`, `led blink`, `echo <text>` or `status`, and the Teensy answers
+  over the radio. **Ping** measures the delay each way. A message takes a few hundred ms.
+
+Both XR1s have to be in normal (CRSF) mode for this ([how](../../README.md#radio-link-mode)).

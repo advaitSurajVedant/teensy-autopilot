@@ -1,35 +1,14 @@
-# ELRS loopback test (two XR1 Nanos)
+# Testing two XR1 radios against each other
 
-One XR1 (**A**) is flashed as a transmitter and plugs into the Teensy like a radio
-handset would. The other (**B**) stays a receiver on the autopilot's radio port. The
-Teensy sends stick values to A, A sends them over the air to B, B sends them back,
-and the Teensy checks they match. B's telemetry goes back to A, so one run tests both
-radios in both directions.
+One XR1 (**A**) is flashed as a transmitter and connects to the Teensy the way a handset would. The other (**B**) stays
+a receiver. The Teensy sends stick values to A, A sends them to B over the air, B gives them back, and the Teensy
+checks that they match. B's telemetry goes back to A, so one run tests both radios in both directions.
 
-## 1. Flash both XR1s (no WiFi, no buttons)
+It passed on 2026-12-01, with 1268 of 1268 stick checks matching.
 
-ESP32-C3 receivers can only run as a transmitter from **ExpressLRS 3.6.0** on (they
-ship with 3.5.1), and both must run the same version and binding phrase. With both
-XR1s wired as below:
+**Never power an XR1 without its antenna.** A transmits.
 
-```
-python tools/hw_tests/elrs_loopback/flash_xr1s.py
-```
-
-It downloads ELRS 3.6.4, uploads a USB-to-serial bridge to the Teensy, reboots each
-XR1 into its bootloader over its own serial pads (the same trick Betaflight
-passthrough uses) and flashes A as a transmitter (RX-as-TX, full duplex) and B as a
-receiver, both with the binding phrase `advait-loopback`. Then it uploads the
-loopback test and waits for you to **power-cycle both XR1s** (they stay in their
-bootloader until then), and prints the result.
-
-Never power an XR1 without its antenna, A especially: it transmits.
-
-If an XR1 doesn't answer the bootloader command (its old firmware isn't running, or
-a flash failed half way): hold its BIND button while powering it on, then run
-`flash_xr1s.py --only tx` (or `rx`) again with `--no-reboot-cmd`.
-
-## 2. Wiring
+## Wiring
 
 | XR1 pad | A (transmitter) | B (receiver) |
 |---|---|---|
@@ -38,46 +17,44 @@ a flash failed half way): hold its BIND button while powering it on, then run
 | TX | pin 16 (RX4) | pin 0 (RX1) |
 | RX | pin 17 (TX4) | pin 1 (TX1) |
 
-5 V can come from Teensy VIN or a bench supply; with a bench supply, its ground must
-also go to the Teensy's GND. Keep the two antennas about 30 cm to 1 m apart.
+The 5 V can come from the Teensy's VIN or from a bench supply. With a bench supply, join its ground to the Teensy's.
+Keep the antennas 30 cm to 1 m apart.
 
-## 3. Run it
+## Flash them and run the test
 
-Stop any Codex/Gemini run that uses the board first. Then double-click `upload.bat`
-(it retries the upload up to 3 times and opens the serial monitor), or:
+From `rust/`, after the [setup](../../../README.md#setup):
 
-```
-cd tools/hw_tests/elrs_loopback
-pio run -t upload
-pio device monitor
+```sh
+python tools/hw_tests/elrs_loopback/flash_xr1s.py
 ```
 
-It prints one line a second:
+It downloads ExpressLRS 3.6.4, flashes A as a transmitter and B as a receiver through the Teensy, and uploads the test.
+Both get the binding phrase `advait-loopback`. When it asks, **turn both XR1s off and on again**. Then it prints the
+result:
 
 ```
-[ 12s] A: 3000 RC sent, 1830 bytes back (telemetry LQ 100%, -38 dBm) | B: 2210 bytes, 2987 RC, LQ 100%, RSSI -35/-35 dBm, SNR 11 | sticks 2061/2061 match
 PASS: link up for 10 s, 2061/2061 stick checks matched, LQ 100%, telemetry LQ 100%.
 ```
 
-and the Teensy's LED blinks fast once it has passed.
+The LED on the Teensy blinks fast once it has passed.
 
-| what you see | what it means |
+- To run the test again without flashing: `flash_xr1s.py --test-only`, or double-click `upload.bat`.
+- If an XR1 doesn't answer: hold its BIND button while you power it on, then run `flash_xr1s.py --only tx
+  --no-reboot-cmd` (or `rx`).
+- To test each XR1 in the other role, swap their wires and run `flash_xr1s.py` again.
+
+| What you see | What it means |
 |---|---|
-| `A says nothing` | A not wired right (pins 16/17 swapped?), no 5 V, or not flashed as TX (full duplex) |
-| A answers, `B says nothing`, B's LED slow-blinking | no link: different ELRS versions or binding phrases. Rebind: power-cycle B 3 times (LED double-blinks) |
-| B's LED solid, `B says nothing` | B linked but its TX pad isn't reaching pin 0 |
-| `MISMATCH` lines | link up but values corrupted: tell Claude/Codex what it printed |
-| LQ well below 100% at 1 m | antenna or RF problem on one of them: swap roles (below) to see which |
-
-## 4. Swap roles (optional)
-
-To check each XR1 in the other role, swap their wires (the one on 16/17 becomes the
-transmitter) and run `flash_xr1s.py` again.
+| `A says nothing` | A isn't wired right (pins 16 and 17 swapped?), has no 5 V, or isn't flashed as a transmitter |
+| A answers, `B says nothing`, B's LED blinks slowly | no link: different ELRS versions or binding phrases. To bind again, power-cycle B three times (the LED blinks twice). |
+| B's LED is solid, `B says nothing` | B has a link, but its TX pad doesn't reach pin 0 |
+| `MISMATCH` lines | there's a link, but the values arrive wrong |
+| LQ well below 100% at 1 m | an antenna or radio problem. Swap the roles to see which XR1 it is. |
 
 ## Afterwards
 
-Flash A back to a normal receiver (step 1 without the RX-as-TX option). The autopilot
-uses its receiver in **MAVLink** mode at 460800 baud, not CRSF: set that once you have a
-real transmitter ([ELRS MAVLink docs](https://www.expresslrs.org/software/mavlink/)).
-To put the Rust firmware back: `pio run -e selftest -t upload` (or `-e flight`) in the
-project folder.
+To use A as a normal receiver again, put it on pins 0 and 1 in B's place and run `flash_xr1s.py --only rx`. This way
+back hasn't been tried yet.
+
+Flashing sets the receiver to CRSF, so [switch it to MAVLink](../../../README.md#radio-link-mode) before using the Rust
+firmware. Put the flight firmware back with **Upload Rust flight** in the dashboard.

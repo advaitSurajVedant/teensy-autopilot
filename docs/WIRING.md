@@ -54,7 +54,7 @@ module pin (IMU INT and RST, GPS PPS and so on).
 **Before power, USB unplugged:** there should be no short between 3.3 V and ground, 5 V and ground, 3.3 V and
 5 V, or SDA and SCL. Each net in the table should beep from end to end.
 
-**After power:** set up the tools once ([rust/README.md](../rust/README.md#setup-once-windows)), then open
+**After power:** set up the tools once ([rust/README.md](../rust/README.md#setup)), then open
 `rust\tools\test_bench.bat` and press **Upload Rust flight**. With the Pocket on and a card in the slot, every
 dot in the top bar should turn green. Then type `i2c scan` in the Console tab. All four sensors should answer:
 
@@ -76,6 +76,6 @@ dot in the top bar should turn green. Then type `i2c scan` in the Console tab. A
 
 | Teensy pins | For |
 |---|---|
-| 2, 3, 4, 5, 6, 15, 22, 23, 28, 29, 36, 37 | servo and ESC outputs 1 to 12, in that order. The flight firmware already drives them, so take the props off before connecting one. |
+| 2, 3, 4, 5, 6, 15, 22, 23, 28, 29, 36, 37 | servo and ESC outputs 1 to 12, in that order. **Not tested yet.** The flight firmware sends pulses on 1 to 4 (pins 2, 3, 4 and 5) as soon as it boots, so [read this first](BENCH_TESTING.md#servo-outputs) and take the props off. |
 | 9, 10, 11, 12, 13 | free for SPI sensors. Pin 13 is also the Teensy's LED. |
 | 16, 17 | a second XR1 used as a transmitter, only for the [radio loopback test](../rust/tools/hw_tests/elrs_loopback/README.md) |

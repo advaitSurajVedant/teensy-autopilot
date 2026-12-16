@@ -1,9 +1,12 @@
-# Adding a peripheral
+# Adding a sensor
 
-Example: a battery monitor (INA219, I2C 0x40) that should be logged, health-checked,
-tested (on the PC, on the Teensy and with the real chip), and visible to the autopilot.
+This adds a battery monitor (INA219, I2C address 0x40) that is logged, health-checked and tested, first on the PC,
+then on the Teensy by itself, then in the flight firmware. Every step here has been compiled; the chip itself is only
+an example and hasn't been connected.
 
-## 1. Sample type: `autopilot/src/messages/mod.rs`
+For a sensor on a serial port, copy `drivers/gps/` instead. It implements no I2C trait and gets its own task.
+
+## 1. The sample: `autopilot/src/messages/mod.rs`
 
 ```rust
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -11,6 +14,7 @@ pub struct BatterySample {
     pub t: Instant,
     pub volts: f32,
 }
+
 impl Sample for BatterySample {
     const STREAM: &'static str = "battery";
     const FIELDS: &'static str = "volts";
@@ -22,21 +26,29 @@ impl Sample for BatterySample {
 }
 ```
 
-## 2. Driver: `autopilot/src/drivers/ina219/mod.rs`
-
-Copy the `drivers/ms4525do/` folder (the simplest I2C driver) to `drivers/ina219/`. The shape:
+## 2. The driver: `autopilot/src/drivers/ina219/mod.rs`
 
 ```rust
+//! INA219 battery monitor, I2C.
+
+use embedded_hal::i2c::I2c;
+
+use crate::core::{Duration, Health, Instant, Periodic};
+use crate::drivers::{I2cDevice, I2cDriver, Slot};
+use crate::messages::BatterySample;
+
 #[derive(Clone, Copy, Debug)]
 pub struct Ina219Config {
     pub address: i32,
     pub period_ms: i32,
 }
+
 impl Default for Ina219Config {
     fn default() -> Self {
         Self { address: 0x40, period_ms: 100 }
     }
 }
+
 crate::impl_params!(Ina219Config {
     period_ms: Int "batt.period_ms" [10, 5000] LIVE "read interval",
 });
@@ -73,37 +85,34 @@ impl<B: I2c> I2cDriver<B> for Ina219 {
             match bus.write_read(self.config.address as u8, &[0x02], &mut raw) {
                 Ok(()) => {
                     let s = BatterySample { t: now, volts: decode_bus_volts(raw) };
-                    self.slot.publish(s, now, &mut self.health); // health ok + latest + log line
+                    self.slot.publish(s, now, &mut self.health); // marks it ok and queues the log line
                 }
                 Err(_) => {
-                    self.health.error(5);
+                    self.health.error(5); // fault after 5 in a row
                 }
             }
         }
-        self.timer.next_due(now) // when the I2C manager should call again
+        self.timer.next_due(now) // when to call again
     }
 }
 
-/// Free function, so a unit test can check it without a bus.
+/// On its own, so a test can check it without a bus.
 pub fn decode_bus_volts(raw: [u8; 2]) -> f32 {
     (u16::from_be_bytes(raw) >> 3) as f32 * 0.004
 }
-```
 
-Add `pub mod ina219;` to `drivers/mod.rs`, and at the end of `ina219/mod.rs`:
-
-```rust
 #[cfg(any(test, feature = "testkit"))]
 pub mod tests;
 ```
 
-## 2b. Tests: `autopilot/src/drivers/ina219/tests.rs`
+Add `pub mod ina219;` to `autopilot/src/drivers/mod.rs`.
 
-Three kinds, all in this one file ([TESTING.md](TESTING.md)):
+## 3. Its tests: `autopilot/src/drivers/ina219/tests.rs`
 
 ```rust
 //! Tests for the INA219 battery monitor. PC: `python tools/test.py ina219`.
-//! Teensy (logic + real chip): `python tools/test.py ina219 --board`.
+//! Teensy, with the real chip: `python tools/test.py ina219 --board`.
+
 use super::*;
 use crate::drivers::{I2cDevice, I2cDriver};
 use crate::testkit::prelude::*;
@@ -115,10 +124,10 @@ crate::cases!("drivers/ina219":
     on_board: reads_a_battery_voltage,
 );
 
-/// The chip's side of the bus: answers register 0x02 with 12.0 V. `pub` so other tests can use it.
+/// The chip's side of the bus: 12.0 V in register 0x02.
 pub fn fake_ina219(addr: u8, written: &[u8], read: &mut [u8]) -> bool {
     if addr != 0x40 {
-        return false; // nobody home: NACK
+        return false; // nobody answers
     }
     if written == [0x02] && read.len() == 2 {
         read.copy_from_slice(&((3000u16 << 3).to_be_bytes())); // 3000 * 4 mV
@@ -126,13 +135,11 @@ pub fn fake_ina219(addr: u8, written: &[u8], read: &mut [u8]) -> bool {
     true
 }
 
-// logic: the maths, no bus
 fn decodes_bus_volts() -> TestResult {
     ensure_near!(decode_bus_volts([0x5D, 0xC0]), 12.0, 1e-3);
     Ok(())
 }
 
-// logic: the driver against the fake chip, time driven by hand
 fn reads_and_publishes() -> TestResult {
     let mut bus = FakeI2c::new(fake_ina219);
     let mut batt = Ina219::default();
@@ -143,7 +150,7 @@ fn reads_and_publishes() -> TestResult {
     Ok(())
 }
 
-// on_board: the real chip on the real bus
+/// Only on the Teensy, with the real chip.
 fn reads_a_battery_voltage(board: &mut Board) -> TestResult {
     let mut batt = Ina219::default();
     batt.configure(&Ina219Config::default());
@@ -154,27 +161,39 @@ fn reads_a_battery_voltage(board: &mut Board) -> TestResult {
     Ok(())
 }
 
-// the on_board test, tried on the PC against the fake chip
+/// The test above, tried on the PC against the fake chip.
 fn board_test_passes_on_a_fake_chip() -> TestResult {
     simulate(fake_ina219).run(reads_a_battery_voltage)
 }
 ```
 
-Then list the part in `ALL_TESTS` (`autopilot/src/lib.rs`): `drivers::ina219::tests::PART,`
-(`cargo test` reminds you if you forget), and say what its board test needs in `HARDWARE`
-at the top of `tools/test.py`:
-`"drivers/ina219": ("INA219 on the I2C bus, battery on VIN+/VIN-", "battery")`.
+Then:
+
+- add `drivers::ina219::tests::PART,` to `ALL_TESTS` in `autopilot/src/lib.rs`
+- add a line to `HARDWARE` at the top of `tools/test.py`, so `--board` can say what to connect:
+  `"drivers/ina219": ("INA219 on the I2C bus, battery on VIN+/VIN-", "battery"),`
 
 ```sh
-python tools/test.py ina219            # PC
-python tools/test.py ina219 --board    # Teensy, with the real chip
+python tools/test.py ina219            # on the PC
+python tools/test.py ina219 --board    # on the Teensy, with the real chip
 ```
 
-## 3. Bench firmware: one file
+## 4. A bench test for it
 
-`firmware/src/bench/targets/battery.rs` (copy `baro.rs` and change the names):
+`firmware/src/bench/targets/battery.rs`:
 
 ```rust
+//! bench_battery: the INA219 battery monitor on the sensor I2C bus.
+
+use autopilot::drivers::i2c::{I2C_FIELDS, I2C_STREAM};
+use autopilot::drivers::ina219::{Ina219, Ina219Config};
+use autopilot::messages::{BatterySample, Sample};
+
+use crate::bench::i2c_target::{BenchI2c, I2cTarget};
+use crate::bench::Hw;
+
+pub struct Device;
+
 impl BenchI2c for Device {
     type Dev = Ina219;
     type Config = Ina219Config;
@@ -182,36 +201,27 @@ impl BenchI2c for Device {
     const DEVICE: &'static str = "battery";
     const SCHEMAS: &'static [(&'static str, &'static str)] =
         &[(BatterySample::STREAM, BatterySample::FIELDS), (I2C_STREAM, I2C_FIELDS)];
-    fn create(_: &mut Hw) -> Ina219 { Ina219::default() }
-    fn configure(dev: &mut Ina219, cfg: &Ina219Config) { dev.configure(cfg); }
+    fn create(_: &mut Hw) -> Ina219 {
+        Ina219::default()
+    }
+    fn configure(dev: &mut Ina219, cfg: &Ina219Config) {
+        dev.configure(cfg);
+    }
 }
+
 pub type Target = I2cTarget<Device>;
 ```
 
-Then register it:
+Register it in four places:
 
-```rust
-// firmware/src/bench/mod.rs
-#[cfg(feature = "bench-battery")]
-#[path = "targets/battery.rs"]
-mod target;
-```
+| File | Add |
+|---|---|
+| `firmware/src/bench/mod.rs` | `#[cfg(feature = "bench-battery")]`, `#[path = "targets/battery.rs"]` and `mod target;`, like the others |
+| `firmware/src/bin/bench.rs` | `feature = "bench-battery",` in the list at the top |
+| `firmware/Cargo.toml` | `bench-battery = []` under `[features]` |
+| `platformio.ini` | `[env:bench_battery]` and `custom_cargo = --bin bench --features bench-battery` |
 
-```toml
-# firmware/Cargo.toml [features]
-bench-battery = []
-```
-
-```ini
-; platformio.ini
-[env:bench_battery]
-custom_cargo = --bin bench --features bench-battery
-```
-
-`pio run -e bench_battery -t upload` now gives you logging, `params`, `set`, `restart`,
-`i2c scan`, health and per-device bus stats for it. You don't write any of that.
-
-## 4. Bench plan: `tools/bench_plans.py`
+Then say what a good result looks like, in `tools/bench_plans.py`:
 
 ```python
 def battery_checks(c):
@@ -222,32 +232,29 @@ def battery_checks(c):
 PLANS["battery"] = Plan(
     "bench_battery", "battery", "INA219 battery monitor",
     [("phase", "default", 10, "Pack connected, nothing to do.")],
-    battery_checks, "INA219 on the I2C header",
+    battery_checks, "INA219 on the I2C bus",
     setup=["INA219 VCC -> 3.3 V", *I2C_WIRING, "Battery through the shunt"],
     plots=[("Battery (V)", "battery", ["volts"])],
 )
 ```
 
-Also add `"battery": "batt."` to `PARAM_PREFIX` in `tools/bench.py`.
+and add `"battery": "batt."` to `PARAM_PREFIX` in `tools/bench.py`. Now `python tools/bench.py run battery` uploads it,
+records it and writes a report.
 
-## 5. Flight firmware
+## 5. The flight firmware
 
-| where | what |
+| File in `firmware/src/flight/` | Change |
 |---|---|
-| `firmware/src/flight/settings.rs` | `pub battery: Ina219Config` in `Settings` + `battery` in its `impl_param_group!` |
-| `firmware/src/flight/devices.rs` | `Battery` in `Dev` (+ its name), grow the health table to 7 |
-| `firmware/src/flight/tasks/sensors.rs` | a `battery: Ina219` field in `I2cSensors`, add it to `all()`, `DEVS`, `configure()` and `publish()`; `I2cBus` becomes `I2cManager<SensorBus, 5>` |
-| `firmware/src/flight/logging.rs` | `(BatterySample::STREAM, BatterySample::FIELDS)` in `SCHEMAS` |
+| `settings.rs` | `pub battery: Ina219Config` in `Settings`, and `battery` in the `impl_param_group!` below it |
+| `devices.rs` | `Battery` in `Dev`, in `Dev::ALL` and in `name()`. The three `6`s become `7`. |
+| `tasks/sensors.rs` | a `battery: Ina219` field in `I2cSensors`, in `new()`, `configure()`, `all()` and `DEVS`. The `4`s become `5`. |
+| `logging.rs` | `(BatterySample::STREAM, BatterySample::FIELDS)` in `SCHEMAS` |
 
-The I2C manager schedules it alongside the others and refuses to start if its address
-clashes with another device.
+If the linker says the code no longer fits, see [Memory](ARCHITECTURE.md#memory).
 
-## 6. Use it in the logic (optional)
+## 6. Using it in a decision
 
-- New input: a field in `SensorInputs` (`autopilot/src/estimation/mod.rs`), set in
-  `I2cSensors::publish()`.
-- New condition/event, e.g. failsafe on low battery: add `Event::BatteryLow`, emit it in
-  `modes/events.rs`, and add a row in `modes/rules.rs`:
-  `row(S::Manual, E::BatteryLow, None, S::Failsafe),`
-- Tests: the new rule in `modes/tests.rs`, the whole chain (battery low -> Failsafe)
-  in `app/tests.rs`.
+- Add a field to `SensorInputs` (`autopilot/src/estimation/mod.rs`), and fill it in `I2cSensors::publish()`.
+- For a failsafe on low battery, add `BatteryLow` to `Event` and its name to `as_str()` in `modes/mod.rs`, emit it in
+  `modes/events.rs`, and add a row to `modes/rules.rs`: `row(S::Manual, E::BatteryLow, None, S::Failsafe),`
+- Test the new rule in `modes/tests.rs` and the whole chain in `app/tests.rs`.
