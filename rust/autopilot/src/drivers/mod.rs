@@ -1,4 +1,4 @@
-//! Peripheral drivers. Rules (same as the C++ branch):
+//! Peripheral drivers. Rules (same as the C++ version):
 //!
 //! * `begin()`/`poll()` never block for long; slow sequences are split into steps.
 //! * A driver is used by exactly one task, which passes it its bus on every call.

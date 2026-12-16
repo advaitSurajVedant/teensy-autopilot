@@ -1,6 +1,6 @@
 // Minimal I2C interface used by our own drivers (MS5611, MS4525DO).
 //
-// The Teensy implementation wraps Wire (platform/teensy_i2c.h). Unit tests use
+// The Teensy implementation wraps Wire (platform/teensy_io.h). Unit tests use
 // a fake. Every call returns false on NACK/timeout so drivers can count errors.
 #pragma once
 

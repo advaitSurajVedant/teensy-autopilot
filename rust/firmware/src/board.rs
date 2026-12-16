@@ -1,6 +1,8 @@
-//! V0 board wiring (Autopilot V0 overview deck, "Teensy pin allocation").
-//! Change wiring here and nowhere else. The pin types are checked at compile
-//! time: putting a pin on the wrong UART/I2C/GPIO port does not build.
+//! V0 board wiring. The schematic is in docs/WIRING.md.
+//! Change pins here. The pin types are checked at compile time: putting a pin
+//! on the wrong UART/I2C port does not build. A servo pin also needs its bit in
+//! `SERVO_GPIO_MASKS`. Moving I2C or a UART to another port also touches
+//! `platform/i2c.rs` or `platform/uart.rs`, and the interrupts in `bin/*.rs`.
 //!
 //! | Device | Teensy pins |
 //! |---|---|
@@ -17,8 +19,6 @@ use bsp::board;
 use bsp::hal::gpio::Output;
 
 use crate::platform::{clock, i2c::SensorBus, sd::SdPins, uart::Uart};
-
-pub const SERVO_PINS: [u8; 12] = [2, 3, 4, 5, 6, 15, 22, 23, 28, 29, 36, 37];
 
 /// Bits of each GPIO port (GPIO1..4) used by the servo outputs, for the panic handler.
 /// GPIO1: pins 15 (b19), 22 (b24), 23 (b25); GPIO2: 6 (b10), 36 (b18), 37 (b19);

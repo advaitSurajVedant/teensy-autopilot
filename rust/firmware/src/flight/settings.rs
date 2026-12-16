@@ -40,7 +40,7 @@ autopilot::impl_params!(SystemSettings {
     log_sd: Int "log.sd" [0, 1] LIVE "also log to SD",
 });
 
-/// Every parameter (same names as the C++ branch).
+/// Every parameter (same names as the C++ version).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Settings {
     pub system: SystemSettings,

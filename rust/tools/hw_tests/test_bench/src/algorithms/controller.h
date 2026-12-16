@@ -1,5 +1,5 @@
 // Flight controllers. The state machine says which one runs (ControllerKind);
-// app/autopilot.cpp holds one instance of each. To add a controller: implement
+// app/flight_core.h holds one instance of each. To add a controller: implement
 // this interface, add a ControllerKind, and point a state at it in flight_rules.cpp.
 #pragma once
 

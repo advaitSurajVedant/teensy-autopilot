@@ -1,6 +1,6 @@
 //! Sensor I2C bus, with the clock/pad timings used by Teensy Arduino Wire.
 //! C++ streamed IMU/range on this wiring; BSP's unfiltered 8 MHz ideal timing
-//! did not. This 24 MHz timing does (docs/CPP_RUST_COMPARISON.md).
+//! did not. This 24 MHz timing does (docs/ARCHITECTURE.md, I2C timing).
 //! Pin-low timeout is ~15 ms; controller recovery preserves configuration.
 
 use embedded_hal::i2c::{ErrorType, I2c, Operation};

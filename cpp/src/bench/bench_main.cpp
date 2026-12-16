@@ -154,7 +154,7 @@ void extra_loop(uint32_t now) {
         line.u(device.current_baud());
         usb_log.write(line);
         // What the wire actually carries (',' shown as ';'). Readable NMEA = wiring OK;
-        // garbage = wrong baud; nothing = no signal on pin 0 (check TX->RX1 and power).
+        // garbage = wrong baud; nothing = no signal on pin 7 (check TX->RX2 and power).
         char text[64];
         device.parser().recent(text, sizeof(text));
         LogLine raw("#gpsraw", now);

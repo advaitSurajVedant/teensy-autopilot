@@ -9,10 +9,10 @@
 //   2. Writes 1 MiB into its own folder /TEENSYCK, reads it back, checks every
 //      byte, measures speed, then deletes the file and the folder again.
 //      Nothing else on the card is touched (your EdgeTX files stay as they are).
-//   3. If SDIO fails: tries the card in SPI mode on the same pins (the mode the
-//      Rust logger uses) to tell "card missing" from "card stuck in SPI mode".
+//   3. If SDIO fails: tries the card in SPI mode on the same pins, to tell
+//      "card missing" from "card stuck in SPI mode".
 //
-// Card stuck in SPI mode: once any SPI-mode firmware (the Rust logger) has
+// Card stuck in SPI mode: once any SPI-mode firmware (the Rust bench_sd_spi) has
 // talked to a card, the card stays in SPI mode until it loses power. Then SDIO
 // fails but SPI works. Fix: unplug the Teensy USB AND switch off the bench
 // supply for 5 s (the XR1s can keep the Teensy half-powered through the UART
@@ -56,7 +56,7 @@ static uint8_t pattern(uint32_t i) { return (uint8_t)(i * 31u + 7u); }
 // ------------------------------------------------------------------ SDIO test
 // Returns true when everything passed.
 inline bool sdioCheck() {
-  Serial.println("\n=== 1. SDIO (C++ SD library) ===");
+  Serial.println("\n=== 1. SDIO ===");
   bool mounted = sd.begin(SdioConfig(FIFO_SDIO));
   SdCard *card = sd.card();
   if (!mounted) {
@@ -174,7 +174,7 @@ inline bool sdioCheck() {
 }
 
 // ------------------------------------------------------------------ SPI probe
-// Same pins and mode as the Rust logger: CS=DAT3 (46), MOSI=CMD (45),
+// Same pins as the Rust sd-spi driver: CS=DAT3 (46), MOSI=CMD (45),
 // SCK=CLK (44), MISO=DAT0 (43). DAT1 (42) / DAT2 (47) just pulled up.
 static const int P_CS = 46, P_MOSI = 45, P_SCK = 44, P_MISO = 43, P_DAT1 = 42, P_DAT2 = 47;
 static uint32_t spiReplies = 0;
@@ -211,7 +211,7 @@ static uint8_t spiCommand(uint8_t cmd, uint32_t arg, uint8_t crc) {
 
 // Returns true when the card answers and finishes starting up in SPI mode.
 inline bool spiProbe() {
-  Serial.println("\n=== 2. SPI mode probe (what the Rust logger uses) ===");
+  Serial.println("\n=== 2. SPI mode probe ===");
   spiReplies = 0;
   pinMode(P_CS, OUTPUT);
   pinMode(P_MOSI, OUTPUT);
@@ -281,8 +281,8 @@ inline void runAll(bool quiet) {
   spiTouched = true;
   Serial.println();
   if (spi) {
-    Serial.println("RESULT: the card is there and answers in SPI mode (the Rust logger will be able to use it),");
-    Serial.println("        but SDIO failed. Most likely the card is still in SPI mode from an earlier run.");
+    Serial.println("RESULT: the card is there and answers in SPI mode, but SDIO failed.");
+    Serial.println("        Most likely it is still in SPI mode from an earlier run.");
     Serial.println("        Unplug the Teensy USB and switch off the bench supply for 5 s, then run this again.");
     Serial.println("#sdcheck,result,SPI_ONLY");
   } else {

@@ -7,14 +7,14 @@
 //!
 //! | task | prio | runs | owns | file |
 //! |---|---|---|---|---|
-//! | PIT irq | 5 | every servo edge | servo pins | `platform/servo_pwm.rs` |
+//! | PIT irq | 5 | every servo edge | servo pins | `platform/servo_pwm/` |
 //! | UART irqs | 4 | every byte | UART buffers | `platform/uart.rs` |
 //! | USB irq | 3 | on USB events | USB stack | `platform/usb.rs` |
 //! | **control** | 3 | sys.loop_hz (100 Hz) | the autopilot, servo pulses | `tasks/control.rs` |
 //! | sensors | 2 | when an I2C device is due | I2C bus + its 4 devices | `tasks/sensors.rs` |
 //! | radio | 2 | every 2 ms | ELRS UART, telemetry | `tasks/radio.rs` |
 //! | gps | 2 | every 10 ms | GPS UART | `tasks/gps.rs` |
-//! | console | 1 | every 5 ms | USB console, log output, health | `tasks/console.rs` |
+//! | console | 2 | every 5 ms | USB console, log output, health | `tasks/console.rs` |
 //! | sd | 1 | every 20 ms | SD card | `tasks/sd.rs` |
 //!
 //! Tasks share data only through the `#[shared]` resources below (RTIC locks them).

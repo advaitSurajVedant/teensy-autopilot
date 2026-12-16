@@ -1,6 +1,6 @@
 // State estimation. The interface is what the rest of the code depends on;
 // swap in a better estimator (EKF, complementary filter...) by implementing it
-// and changing one line in app/autopilot.cpp.
+// and changing one line in app/flight_core.h.
 #pragma once
 
 #include <cstdint>

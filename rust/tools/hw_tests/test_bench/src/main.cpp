@@ -1,8 +1,8 @@
 // Test bench: every module on the board in one firmware, for tools/test_bench.py.
 //
 //   sensors   BNO085 IMU, MS5611 baro, MS4525DO airspeed (I2C 18/19), VL53L1X lidar
-//             (I2C + XSHUT 32), PA1010D GPS (Serial2, pins 7/8). The drivers are the
-//             C++ branch's (codex/cpp-hardware-comparison), already run on this board.
+//             (I2C + XSHUT 32), PA1010D GPS (Serial2, pins 7/8). The drivers are
+//             copies of the ones in cpp/src.
 //   radio     XR1 A (Serial4, 16/17, flashed RX-as-TX) and XR1 B (Serial1, 0/1):
 //             keyboard handset, two-way text, ping (radio_lab.h).
 //   SD card   built-in slot: info, list, write, read back, record sensors to CSV
@@ -12,8 +12,8 @@
 //
 // Nothing in this firmware drives a motor or servo.
 //
-// USB serial: data lines "<stream>,t_ms,..." with "#schema" headers (same as the C++
-// dashboard), radio lab lines (#rx, #link, #msg ...), SD lines (#sd, #sdcheck, sdrec).
+// USB serial: data lines "<stream>,t_ms,..." with "#schema" headers (docs/LOG_FORMAT.md),
+// radio lab lines (#rx, #link, #msg ...), SD lines (#sd, #sdcheck, sdrec).
 // Commands: everything the C++ console knows (hello, schema, status, params, set,
 // restart <device>, log on|off) plus rc / up / down / ping / tx (radio), sd ... and sdtest.
 

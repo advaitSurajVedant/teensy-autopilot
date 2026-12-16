@@ -2,7 +2,7 @@
 //! reporter talking to a simulated chip over stdin/stdout. Wrap it in a
 //! pseudo-terminal to run tools/bench.py end to end without hardware:
 //!
-//!   python tools/sim_pty.py cargo run -q -p autopilot --example sim_bench_baro
+//!   python tools/sim_pty.py cargo run -q -p autopilot --example sim_bench_baro --features testkit
 //!   python tools/bench.py run baro --no-upload --auto --port /dev/pts/N
 use std::io::{BufRead, Write};
 use std::sync::mpsc;

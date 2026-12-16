@@ -1,5 +1,5 @@
 """Radio lab logic without any GUI: the keyboard "RadioMaster Pocket" and the
-parsing of what the radio_lab firmware reports. radio_lab.py draws it.
+parsing of what the test bench firmware reports. test_bench.py draws it.
 
 Channel map (AETR, same as the Rust autopilot's defaults):
     1 roll   2 pitch   3 throttle   4 yaw      (Mode 2: throttle + yaw on the left stick)
