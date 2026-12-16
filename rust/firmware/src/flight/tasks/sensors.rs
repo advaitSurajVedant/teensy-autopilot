@@ -100,10 +100,10 @@ pub async fn sensors(mut cx: Context<'_>) {
     if let Some(s) = cx.shared.settings.lock(|s| s.if_changed(&mut seen)) {
         devices.configure(&s);
     }
-    if let Err(clash) = I2cBus::check(&devices.all()) {
+    if I2cBus::check(&devices.all()).is_err() {
         cx.shared
             .logs
-            .lock(|logs| console::error(logs, clash.second)); // two devices at one address
+            .lock(|logs| console::error(logs, "two I2C devices have the same address"));
     }
     i2c.begin(&mut devices.all());
     let mut report = Periodic::new(Duration::from_secs(1));
